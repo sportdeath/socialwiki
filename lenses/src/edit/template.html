@@ -89,6 +89,10 @@
                     :query="siteQuery"
                     :key="refreshKey"
                     :srcdoc="previewHtml"
+                    ref="previewElement"
+                    @sw-infusion-live-source="receiveLiveSource"
+                    @sw-infusion-live-hello="receiveLiveHello"
+                    @sw-infusion-live-publish="receiveLivePublish"
                 ></sw-transclude>
             </template>
         </source-editor>

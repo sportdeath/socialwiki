@@ -16,7 +16,7 @@ import LocalEditor from "./LocalEditor/main";
 import PublishDialog from "./PublishDialog/main";
 import ProtectedDialog from "./ProtectedDialog/main";
 import { useGraffiti, useGraffitiDiscover } from "@graffiti-garden/wrapper-vue";
-import { createSiteVersion, type SiteVersionObject } from "../utils/site-versions";
+import { createSiteVersion, getSiteVersions, type SiteVersionObject } from "../utils/site-versions";
 import {
     isProtectionObject,
     protectionSchema,
@@ -325,10 +325,13 @@ function setup() {
         debouncing.value = false;
     }
     const scheduleDraftUpdate = (newHtml: string) => {
-        debouncing.value = livePreview.value;
+        // (infusion-6 live editing) - text the previewed page sent of itself is not rendered back into
+        // it, which would reload the page it came from - see receiveLiveSource
+        const fromPage = applyingLiveSource;
+        debouncing.value = livePreview.value && !fromPage;
         if (timeout !== null) clearTimeout(timeout);
         timeout = window.setTimeout(() => {
-            if (livePreview.value) previewHtml.value = newHtml;
+            if (livePreview.value && !fromPage) previewHtml.value = newHtml;
             const draftSeq = ++localDraftSeq;
             const params = new URLSearchParams(editParams.value);
             params.set("draft", newHtml);
@@ -357,6 +360,75 @@ function setup() {
         },
         { flush: "sync" },
     );
+
+    // (infusion-6 live editing) - a page edited live in the preview, e.g. an Infusion MyPage, sends its own
+    // text, rebuilt as it is edited, as the event sw-infusion-live-source {html}. It is taken as the draft - shown in the
+    // editor, persisted in the route, and published by Publish - but not rendered into the preview, which already shows
+    // it, so that the page is not reloaded as it is edited. Refresh renders it. No other page sends the event, so that
+    // nothing else is affected. See infusion-6's packages/social-wiki and a-scratch/social.wiki/live-testing-plan.md
+    let applyingLiveSource = false;
+    function receiveLiveSource(event: Event) {
+        const detail = (event as CustomEvent<unknown>).detail as { html?: unknown } | null;
+        const html = detail && typeof detail.html === "string" ? detail.html : null;
+        if (html !== null) {
+            // Consumed here, rather than passed on beyond the lens
+            event.preventDefault();
+        }
+        if (html !== null && html !== editorHtml.value) {
+            applyingLiveSource = true;
+            try {
+                editorHtml.value = html;
+            } finally {
+                applyingLiveSource = false;
+            }
+        }
+    }
+
+    // (infusion-6 live editing) - a page edited live announces itself as it boots, by
+    // sw-infusion-live-hello, and is told, by sw-infusion-live-state {unpublished}, whether the draft it is part of
+    // differs from what is published - and again each time that changes - so that it may show that it has edits not
+    // yet published. Its Publish, sw-infusion-live-publish, opens this lens's own Publish dialog, for the site edited
+    const previewElement = ref<(HTMLElement & { send?: (name: string, payload?: unknown) => void }) | null>(null);
+    const previewIsLive = ref(false);
+    // The text of the site's latest published version, against which the draft is compared, rather than against what
+    // the lens was loaded with, which after a reload is the unpublished draft itself: undefined until fetched, null if
+    // the site has no version, or its name is not yet chosen
+    const livePublishedHtml = ref<string | null | undefined>(undefined);
+    let livePublishedFor: string | null = null;
+    async function fetchLivePublished(name: string) {
+        livePublishedFor = name;
+        livePublishedHtml.value = undefined;
+        let html: string | null = null;
+        try {
+            const versions = name ? await getSiteVersions(graffiti, name) : [];
+            const latest = versions.at(0);
+            if (latest) {
+                const media = await graffiti.getMedia(latest.value.document, { types: ["text/html"] });
+                html = await media.data.text();
+            }
+        } catch (error) {
+            console.error("Could not read the published version of " + name, error);
+        }
+        if (livePublishedFor === name) livePublishedHtml.value = html;
+    }
+    const liveUnpublished = computed(() => livePublishedHtml.value === undefined ? hasUnsavedChanges.value
+        : editorHtml.value !== livePublishedHtml.value);
+    function sendLiveState() {
+        if (previewIsLive.value) {
+            previewElement.value?.send?.("sw-infusion-live-state", { unpublished: liveUnpublished.value });
+        }
+    }
+    function receiveLiveHello(event: Event) {
+        event.preventDefault();
+        previewIsLive.value = true;
+        if (livePublishedFor !== siteName.value) void fetchLivePublished(siteName.value);
+        sendLiveState();
+    }
+    function receiveLivePublish(event: Event) {
+        event.preventDefault();
+        void openPublishDialog();
+    }
+    watch(liveUnpublished, () => sendLiveState());
 
     // When auto-refresh is turned on, refresh once immediately
     watch(livePreview, (enabled) => {
@@ -441,6 +513,9 @@ function setup() {
             );
             loadDraft(nextPublishedHtml);
             baselineHtml.value = nextPublishedHtml;
+            // LOCAL CHANGE (infusion-6 live editing)
+            livePublishedFor = publishName;
+            livePublishedHtml.value = nextPublishedHtml;
             resetPublishReminderState();
             window.navigate(
                 redirectRoute.value ?? `#/${composeAddress(
@@ -492,6 +567,10 @@ function setup() {
         openDuplicatePublishDialog,
         pasteAiResult,
         previewHtml,
+        receiveLiveSource,
+        receiveLiveHello,
+        receiveLivePublish,
+        previewElement,
         previewRoute,
         previewTranscludeId,
         protectionCancelRoute,
