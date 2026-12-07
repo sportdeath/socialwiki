@@ -50,6 +50,7 @@ test('history has explicit account-specific consent, respects cancellation, and 
     sessionEvents: new EventTarget(),
     login() {}, logout() {}, actorToHandle() {}, handleToActor() {},
     getMedia() {}, postMedia() {}, deleteMedia() {},
+    async flush() {},
     async post(object, session) {
       if (object.value.action === 'Set browser history') {
         if (delaySetting) await delaySetting;
