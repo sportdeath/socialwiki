@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileGraffitiObjectSchema } from "@graffiti-garden/api";
+import { compileGraffitiObjectSchema } from "@graffiti-garden/api/utilities";
 import {
   createSiteVersion, deleteSiteVersion, getSiteVersions,
   normalizeSiteVersions, pickVersion, siteStateSchema,

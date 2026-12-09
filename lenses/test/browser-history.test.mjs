@@ -6,7 +6,7 @@ import { browserHistorySettingSchema, useBrowserHistory } from '../src/browser/b
 
 // tsx loads these .ts sources as CommonJS; use the same plugin instance.
 const { GraffitiPlugin } = createRequire(import.meta.url)('@graffiti-garden/wrapper-vue');
-const { compileGraffitiObjectSchema } = createRequire(import.meta.url)('@graffiti-garden/api');
+const { compileGraffitiObjectSchema } = createRequire(import.meta.url)('@graffiti-garden/api/utilities');
 
 const alice = { actor: 'alice' };
 const stamp = { id: '["https://social.wiki"]', name: 'Social.Wiki' };

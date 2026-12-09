@@ -10,7 +10,7 @@ it("maps bare imports to one document-local module", () => {
   const createObjectURL = vi.fn((_blob: Blob) => "blob:https://example.test/libraries");
   vi.stubGlobal("URL", { createObjectURL });
   vi.stubGlobal("BROWSER_MODULES_SOURCE", "export const marker = true;");
-  const imports = ["vue", "@graffiti-garden/wrapper-vue", "@graffiti-garden/api"];
+  const imports = ["vue", "@graffiti-garden/wrapper-vue", "@graffiti-garden/api", "@graffiti-garden/api/utilities"];
   vi.stubGlobal("BROWSER_IMPORTS", imports);
 
   installBrowserImports();

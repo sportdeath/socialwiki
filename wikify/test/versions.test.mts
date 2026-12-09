@@ -51,7 +51,7 @@ test("old choice records do not enable following", () => {
 
 // The shell must enforce the same confirmation rule as the built-in lenses.
 test('guarded publications and follow choices require confirmation; unstamped records remain valid', async () => {
-  const { compileGraffitiObjectSchema } = await import('@graffiti-garden/api');
+  const { compileGraffitiObjectSchema } = await import('@graffiti-garden/api/utilities');
   const { versionSchema, versionFollowSchema, isSiteVersion } = await import('../src/versions.ts');
   for (const [record, schema] of [
     [version('old', 100), versionSchema('example', ['admin'])],

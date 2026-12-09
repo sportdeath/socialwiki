@@ -3,4 +3,5 @@ export const browserImports = [
   "vue",
   "@graffiti-garden/wrapper-vue",
   "@graffiti-garden/api",
+  "@graffiti-garden/api/utilities",
 ];
