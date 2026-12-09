@@ -11,12 +11,12 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@graffiti-garden/api": "^1.8.0",
-    "@graffiti-garden/implementation-local": "^1.7.1",
-    "@graffiti-garden/wrapper-data-guard": "^0.4.0",
-    "@graffiti-garden/wrapper-iframe-rpc": "^0.4.0",
-    "@graffiti-garden/wrapper-synchronize": "^1.6.0",
-    "@graffiti-garden/wrapper-vue": "^1.5.2",
+    "@graffiti-garden/api": "^1.9.0",
+    "@graffiti-garden/implementation-local": "^1.8.0",
+    "@graffiti-garden/wrapper-data-guard": "^0.5.0",
+    "@graffiti-garden/wrapper-iframe-rpc": "^0.5.0",
+    "@graffiti-garden/wrapper-synchronize": "^1.7.0",
+    "@graffiti-garden/wrapper-vue": "^1.6.0",
     "@iframe-resizer/child": "5.5.9",
     "@iframe-resizer/parent": "5.5.9",
     "penpal": "^8.0.1",
