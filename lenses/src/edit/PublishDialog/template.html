@@ -19,7 +19,7 @@
                     autocomplete="off"
                     @focus="selectAllPublishSiteName"
                     @click="selectAllPublishSiteName"
-                    :disabled="publishing"
+                    :disabled="publishing || checkingVersions"
                 />
             </label>
 
@@ -32,7 +32,7 @@
                     required
                     pattern=".*\S.*"
                     autocomplete="off"
-                    :disabled="publishing"
+                    :disabled="publishing || checkingVersions"
                 />
             </label>
 
@@ -48,13 +48,20 @@
                 </div>
             </section>
 
+            <p v-if="conflict" role="alert">
+                <template v-if="!latest">The version you started editing is no longer published.</template>
+                <template v-else-if="baseDocument === ''">A version of this site was published while you were editing.</template>
+                <template v-else>The latest published version differs from the one you started editing.</template>
+                <a :href="'#/h?/' + normalizedPublishSiteName" target="_blank" rel="noopener">Review history</a>
+                before publishing your draft.
+            </p>
             <div class="publish-audience-checkbox">
                 <input
                     id="publish-audience-confirm"
                     v-model="publishAudienceConfirmed"
                     type="checkbox"
                     required
-                    :disabled="publishing"
+                    :disabled="publishing || checkingVersions"
                 />
                 <label
                     for="publish-audience-confirm"
@@ -83,7 +90,7 @@
             <p v-if="discoveryError" role="alert">
                 Could not check existing versions: {{ discoveryError.message }}. Retrying…
             </p>
-            <p v-if="publishRequested && isFirstPoll" role="status">
+            <p v-if="checkingVersions" role="status">
                 Checking existing versions before publishing…
             </p>
             <footer>
@@ -98,7 +105,7 @@
                 <button
                     type="submit"
                     class="allow-button"
-                    :disabled="publishing"
+                    :disabled="publishing || checkingVersions"
                 >
                     Publish
                 </button>
