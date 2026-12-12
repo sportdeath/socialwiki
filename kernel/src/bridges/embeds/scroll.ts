@@ -70,7 +70,14 @@ export function relayScroll(box: HTMLElement, player: HTMLIFrameElement, send: (
         if (!room) continue;
         const x = Math.max(-room.left, Math.min(dx, room.right));
         const y = Math.max(-room.top, Math.min(dy, room.bottom));
-        if (x || y) send({ path: path.slice(0, i + 1), x, y });
+        if (!x && !y) continue;
+        // Account for this delta immediately so the next wheel event sees
+        // the remaining distance even before the document reports back.
+        room.left += x;
+        room.right -= x;
+        room.top += y;
+        room.bottom -= y;
+        send({ path: path.slice(0, i + 1), x, y });
         dx -= x;
         dy -= y;
       }

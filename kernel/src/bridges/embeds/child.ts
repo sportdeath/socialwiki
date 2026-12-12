@@ -17,7 +17,12 @@ export function installEmbedsChild(events: EventsChild, origin: string): SetEmbe
     const [id, ...path] = delta.path;
     for (const [frame, layer] of layers) if (layer.id === id) {
       if (path.length) forwardScroll.get(frame)?.({ ...delta, path });
-      else scrollFrame(frame, delta.x, delta.y);
+      else {
+        scrollFrame(frame, delta.x, delta.y);
+        // Publish the new position before the next wheel event can arrive.
+        // The native scroll event may wait until the next paint.
+        syncScroll();
+      }
       return;
     }
   });
@@ -59,7 +64,9 @@ export function installEmbedsChild(events: EventsChild, origin: string): SetEmbe
       resize.unobserve(frame);
       layers.delete(frame);
     }
-    if (!pending || !layers.size) publish();
+    // A moving descendant already has fresh coordinates. An unrelated DOM
+    // mutation in this document must not delay its update by another frame.
+    if (!pending || !layers.size || (layer && Array.isArray(content))) publish();
     else dirty = true;
   }
 
@@ -82,11 +89,12 @@ export function installEmbedsChild(events: EventsChild, origin: string): SetEmbe
   }
   // Scroll events already run just before paint. Waiting for another frame
   // here would leave the player behind its placeholder.
-  window.addEventListener("scroll", () => {
+  function syncScroll() {
     if (!layers.size) return;
     if (pending) cancelAnimationFrame(pending);
     measure();
-  }, { capture: true, passive: true });
+  }
+  window.addEventListener("scroll", syncScroll, { capture: true, passive: true });
   window.addEventListener("pagehide", () => events.emit(EMBEDS, []));
   window.addEventListener("pageshow", () => { dirty = true; invalidate(); });
   return (frame, children, send) => {

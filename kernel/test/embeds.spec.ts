@@ -120,8 +120,16 @@ it("scrolls the inner frame first and forwards the remaining distance to its par
   const send = vi.fn();
   const relay = relayScroll(box, frame(), send);
   const child = { id: 2, layout: { ...layout, scroll: { ...rect, bottom: 40 } }, content: [] };
-  relay([{ id: 1, layout, content: [child] }, child]);
-  box.scrollTop += 70;
+  const parent = { id: 1, layout: { ...layout, scroll: { ...rect } }, content: [child] };
+  relay([parent, child]);
+  // No fresh layout between these wheel events.
+  box.scrollTop += 30;
   box.dispatchEvent(new Event("scroll"));
-  expect(send.mock.calls).toEqual([[{ path: [1, 2], x: 0, y: 40 }], [{ path: [1], x: 0, y: 30 }]]);
+  box.scrollTop += 40;
+  box.dispatchEvent(new Event("scroll"));
+  expect(send.mock.calls).toEqual([
+    [{ path: [1, 2], x: 0, y: 30 }],
+    [{ path: [1, 2], x: 0, y: 10 }],
+    [{ path: [1], x: 0, y: 30 }],
+  ]);
 });
