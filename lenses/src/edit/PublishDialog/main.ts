@@ -1,3 +1,4 @@
+import { browserAddress } from "../../utils/browser-route";
 import { ref, computed, defineComponent, nextTick, onMounted, watch, useTemplateRef } from "vue";
 import { useGraffitiDiscover } from "@graffiti-garden/wrapper-vue";
 import {
@@ -54,7 +55,7 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     );
     watch(previewShowsSite, () => { publishAudienceConfirmed.value = false; });
     const publishSiteHref = computed(
-        () => `#/v?/${normalizedPublishSiteName.value}`,
+        () => `#/${browserAddress("v", normalizedPublishSiteName.value)}`,
     );
     watch(publishDialogSiteName, (nextSiteName, previousSiteName) => {
         if (nextSiteName !== previousSiteName) {

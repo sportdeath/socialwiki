@@ -2,7 +2,7 @@ import { GraffitiActorToHandle } from "@graffiti-garden/wrapper-vue";
 import { defineComponent } from "vue";
 
 function setupProtectionNotice() {
-  const trustedEditorsRoute = "#/v?/trusted-editors";
+  const trustedEditorsRoute = "#/trusted-editors";
   return { trustedEditorsRoute };
 }
 

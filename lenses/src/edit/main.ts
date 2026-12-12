@@ -1,3 +1,4 @@
+import { browserAddress } from "../utils/browser-route";
 import { createApp } from "vue";
 import { GraffitiPlugin } from "@graffiti-garden/wrapper-vue";
 import {
@@ -126,11 +127,11 @@ function setup() {
     );
     const historyRoute = computed(
         () =>
-            `#/${composeAddress("h", composeQuery(undefined, siteAddress.value))}`,
+            `#/${browserAddress("h", siteAddress.value)}`,
     );
     const viewRoute = computed(
         () =>
-            `#/${composeAddress("v", composeQuery(undefined, siteAddress.value))}`,
+            `#/${browserAddress("v", siteAddress.value)}`,
     );
     // A caller can return to a page or external URL after editing. A relative
     // query would navigate within the Edit lens instead of leaving it.
@@ -172,9 +173,42 @@ function setup() {
         showProtectedDialog.value = protection !== null;
     });
     let localDraftSeq = 0;
-    const initialDraftForPath = () =>
-        selectedPath.value === "local" || selectedPath.value === "code"
-            ? starterHtml : "";
+    const starterForPath = (path: EditPath | null) =>
+        path === "local" || path === "code" ? starterHtml : "";
+
+    function startDraft(html: string | null, mode: "edit" | "create") {
+        // Only a new document without supplied source gets starter markup.
+        loadDraft(html ?? starterForPath(selectedPath.value));
+        baselineHtml.value = html ?? "";
+        siteMode.value = mode;
+        resetPublishReminderState();
+    }
+
+    function reportDraft() {
+        if (selectedPath.value === "duplicate" && siteMode.value !== "edit") selectedPath.value = null;
+        window.emit("sw-lens-output", { status: "ok", srcdoc: editorHtml.value });
+    }
+
+    const sourceLookup = computed(() => siteName.value ? composeQuery(undefined, siteAddress.value) : "");
+    const lookupError = ref(false);
+    const lookupAttempt = ref(0);
+    function onSourceLookup(event: CustomEvent<{ status?: string; srcdoc?: string; baseDocument?: string }>) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (siteMode.value !== null || (event.currentTarget as HTMLElement).getAttribute("src") !== sourceLookup.value) return;
+        const { status, srcdoc, baseDocument } = event.detail ?? {};
+        if (status === "loading") return;
+        if (status === "ok" && typeof srcdoc === "string") startDraft(srcdoc, "edit");
+        else if (status === "not-found") startDraft(null, "create");
+        else { lookupError.value = true; return; }
+        lookupError.value = false;
+        if (typeof baseDocument === "string" || status === "not-found") {
+            const params = new URLSearchParams(editParams.value);
+            params.set("baseDocument", baseDocument ?? "");
+            editParams.value = params;
+        }
+        reportDraft();
+    }
     const isProtectionBySessionActor = computed(
         () =>
             !!activeProtection.value &&
@@ -190,10 +224,11 @@ function setup() {
         );
         document.title = `Edit: ${nextSiteName || "Social.Wiki"}`;
         const didChangeSite = siteName.value !== nextSiteName;
-        if (didChangeSite) {
-            aiResultPasted.value = false;
-            localPreviewReady.value = false;
-        }
+        const searchDraft = lensParams.get("draft");
+        const routeMode = lensParams.get("siteMode");
+        // The same site can switch between its publication and an explicit draft.
+        const sourceChanged = editParams.value.has("draft") !== lensParams.has("draft")
+            || editParams.value.get("siteMode") !== routeMode;
 
         siteName.value = nextSiteName;
         siteQuery.value = nextSiteQuery;
@@ -202,11 +237,7 @@ function setup() {
         selectedPath.value = routePath === "ai" || routePath === "duplicate" || routePath === "local" || routePath === "code"
             ? routePath : null;
 
-        const searchDraft = lensParams.get("draft");
-        // The browser seeds Edit with the displayed document as a draft. Without
-        // one, default to Create; siteMode carries that choice through later drafts.
-        if (lensParams.get("aiPasted") === "1") aiResultPasted.value = true;
-        const routeMode = lensParams.get("siteMode");
+        aiResultPasted.value = lensParams.get("aiPasted") === "1";
         const incomingDraftSeq = Number(lensParams.get("draftSeq"));
         // Draft updates travel through the browser's route and come back here.
         // An older echo must not overwrite edits typed while it was in flight.
@@ -215,28 +246,24 @@ function setup() {
             Number.isFinite(incomingDraftSeq) &&
             incomingDraftSeq > 0 &&
             incomingDraftSeq <= localDraftSeq;
-        if (didChangeSite || baselineHtml.value === null) {
+        if (didChangeSite || siteMode.value === null || draftUnavailable.value || (sourceChanged && !isLocalDraftEcho)) {
             cancelDraftUpdate();
+            localPreviewReady.value = false;
             localDraftSeq = 0;
-            // An empty draft is intentional; only a missing draft uses the path's base.
-            if (searchDraft !== null) {
-                loadDraft(searchDraft);
-                baselineHtml.value = searchDraft;
-                siteMode.value = routeMode === "create" ? "create" : "edit";
-            } else {
-                loadDraft(initialDraftForPath());
-                baselineHtml.value = "";
-                siteMode.value = routeMode === "edit" ? "edit" : "create";
+            lookupError.value = false;
+            if (draftUnavailable.value || (searchDraft === null && routeMode !== "create" && nextSiteName)) {
+                // A shared editor link has no draft. Resolve it through the reader's View lens.
+                baselineHtml.value = null;
+                siteMode.value = null;
+                return;
             }
-            resetPublishReminderState();
+            startDraft(searchDraft, routeMode === "create" || searchDraft === null ? "create" : "edit");
         } else if (searchDraft !== null && !isLocalDraftEcho) {
             cancelDraftUpdate();
             loadDraft(searchDraft);
         }
-        if (selectedPath.value === "duplicate" && siteMode.value !== "edit") selectedPath.value = null;
-
         // Local edits reach this point after the draft navigation debounce.
-        window.emit("sw-lens-output", { status: "ok", srcdoc: editorHtml.value });
+        reportDraft();
     }
     window.addEventListener("querychange", onQueryChange);
 
@@ -259,17 +286,15 @@ function setup() {
         if (path) params.set("path", path);
         else params.delete("path");
         params.set("siteMode", siteMode.value);
-        if (editorHtml.value) {
+        const newDocument = siteMode.value === "create" && !params.has("draft") && !editorHtml.value;
+        if (newDocument) loadDraft(starterForPath(path));
+        if (!newDocument || editorHtml.value) {
             params.set("draft", editorHtml.value);
             params.set("draftSeq", String(++localDraftSeq));
         }
         selectedPath.value = path;
         editParams.value = params;
         window.navigate(composeQuery(params, siteAddress.value));
-        if ((path === "local" || path === "code") && !editorHtml.value) {
-            editorHtml.value = starterHtml;
-            previewHtml.value = editorHtml.value;
-        }
     }
 
     function persistAiResult() {
@@ -444,16 +469,9 @@ function setup() {
             baselineHtml.value = nextPublishedHtml;
             resetPublishReminderState();
             window.navigate(
-                redirectRoute.value ?? `#/${composeAddress(
-                    "v",
-                    composeQuery(
-                        undefined,
-                        composeAddress(
-                            publishName,
-                            selectedPath.value === "duplicate" ? "" : siteQuery.value,
-                        ),
-                    ),
-                )}`,
+                redirectRoute.value ?? `#/${browserAddress("v", composeAddress(
+                    publishName, selectedPath.value === "duplicate" ? "" : siteQuery.value,
+                ))}`,
             );
         } catch (error) {
             console.error("Error publishing changes:", error);
@@ -470,6 +488,7 @@ function setup() {
     onQueryChange();
 
     return {
+        sourceLookup, lookupError, lookupAttempt, onSourceLookup,
         activeProtection,
         draftUnavailable,
         activeProtectionTrustSource,
