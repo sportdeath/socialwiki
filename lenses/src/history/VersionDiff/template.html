@@ -10,10 +10,10 @@
                 </option>
             </select>
         </label>
-        <p v-if="status" role="status">{{ status }}</p>
-        <template v-else-if="parts.length">
+        <p v-if="typeof comparison === 'string'" role="status">{{ comparison }}</p>
+        <template v-else-if="comparison">
             <p><del>Removed</del> · <ins>Added</ins></p>
-            <pre><code><component v-for="(part, i) in parts" :key="i" :is="part.tag">{{ part.text }}</component></code></pre>
+            <pre><code><component v-for="(part, i) in comparison" :key="i" :is="part.tag">{{ part.text }}</component></code></pre>
         </template>
     </details>
 </template>
