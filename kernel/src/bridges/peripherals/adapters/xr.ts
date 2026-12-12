@@ -1,6 +1,5 @@
 import type { HostAdapter, PeripheralsService } from "../shared";
-import { restoreError } from "./errors";
-import { expose } from "./events";
+import { installViewer, showViewer } from "./viewer";
 
 declare global {
   interface Window {
@@ -25,33 +24,17 @@ export function createXRAdapter(): HostAdapter {
       return {
         permissions: [{ capability: "xr", label: "XR viewer with spatial tracking", singleUse: true }],
         start(update) {
-          const dialog = document.createElement("dialog");
-          dialog.setAttribute("aria-label", "XR viewer");
-          const close = document.createElement("button");
-          close.textContent = "Close XR viewer";
-          close.onclick = () => dialog.close();
-          dialog.onclose = () => update({ type: "end" });
-
           const frame = document.createElement("iframe");
-          frame.title = "XR content";
-          frame.style.cssText = "display:block;width:85vw;height:75dvh;border:none;margin-top:0.5rem";
+          frame.title = "XR viewer";
           frame.sandbox.add("allow-scripts");
           frame.allow = "xr-spatial-tracking; gamepad 'none'";
           frame.setAttribute("credentialless", "");
           frame.referrerPolicy = "no-referrer";
           frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">${srcdoc}`;
-          let loaded = false;
-          frame.onload = () => {
-            if (loaded) dialog.close();
-            loaded = true;
-          };
-          dialog.append(close, frame);
-          document.body.append(dialog);
+          const session = showViewer(frame, update);
           // Policy is captured on navigation. A later document must not inherit it.
           frame.allow = "xr-spatial-tracking 'none'; gamepad 'none'";
-          try { dialog.showModal(); }
-          catch (error) { dialog.remove(); throw error; }
-          return { stop() { dialog.remove(); } };
+          return session;
         },
       };
     },
@@ -59,12 +42,5 @@ export function createXRAdapter(): HostAdapter {
 }
 
 export function installXR(service: PeripheralsService) {
-  if (!service.features.xr) return;
-  expose(window, "openXR", (srcdoc: string) => new Promise<void>((resolve, reject) => {
-    if (navigator.userActivation?.isActive === false) throw new DOMException("Open XR from a click.", "InvalidStateError");
-    service.start({ source: [], capability: "xr", method: "open", args: [srcdoc] }, event => {
-      if (event.type === "end") resolve();
-      if (event.type === "error") reject(restoreError(event));
-    });
-  }));
+  installViewer(service, "xr", "openXR");
 }
