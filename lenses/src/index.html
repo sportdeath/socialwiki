@@ -5,6 +5,7 @@
         <meta charset="utf-8" />
         <title>Social.Wiki</title>
         <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+        <link rel="manifest" href="./manifest.webmanifest" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
         <style>
@@ -23,6 +24,13 @@
             data-document-route="#/"
         ></script>
         <script vite-ignore src="./locator.js"></script>
+        <script>
+            // Keep the wiki installable after the host replaces the original head.
+            if (window === window.top) {
+                const manifest = document.querySelector('link[rel="manifest"]');
+                window.addEventListener("DOMContentLoaded", () => document.head.append(manifest), { once: true });
+            }
+        </script>
         <script type="module">
             import { startBrowserLoader } from "./bootstrap.ts";
 
