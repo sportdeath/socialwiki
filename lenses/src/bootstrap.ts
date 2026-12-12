@@ -39,7 +39,7 @@ export function startBrowserLoader() {
   // The selected browser still sees ordinary inline drafts, including when
   // the user has published a personal browser or editor.
   const syncBrowserRoute = window !== window.top && window.parent === window.top
-    ? draftRoutes(browser)
+    ? draftRoutes(browser, graffiti)
     : () => browser.setAttribute("query", window.query);
 
   async function defaultBrowser(signal?: AbortSignal) {

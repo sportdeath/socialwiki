@@ -1,7 +1,7 @@
 <template id="edit-template">
     <main>
         <div v-if="draftUnavailable" class="edit-loading" role="alert">
-            <h1>This draft is unavailable in this browser.</h1>
+            <h1>This draft is unavailable.</h1>
             <p><a :href="viewRoute">Open the published page</a> or <a :href="historyRoute">browse its history</a>.</p>
         </div>
         <div v-else-if="siteMode === null" class="edit-loading" role="status">
@@ -29,6 +29,7 @@
             @choose-path="choosePath(null)"
         >
             <template #preview-controls>
+                <span v-if="draftOmitted" role="status">Large draft. Reloading loses unpublished changes.</span>
                 <nav class="editor-controls">
                     <ul>
                         <li>

@@ -1,61 +1,88 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createEditorDrafts, draftRequest, draftResult, hasReference, needsStorage } from "../src/editor-drafts.ts";
 import { draftRoutes } from "../src/draft-routes.ts";
 
-const unavailable = { open() { throw new Error("Unavailable"); } };
-const drafts = createEditorDrafts(unavailable);
-const large = "x".repeat(100_000);
+const large = "×".repeat(100_000);
 
-test("handles ordinary routes without opening IndexedDB", () => {
-  assert.equal(needsStorage("?/mypage"), false);
-  assert.equal(hasReference("?/mypage?draftKey=missing/alice"), false);
-  assert.equal(hasReference("?/edit?draftKey=missing/alice"), true);
-});
-
-test("recognizes large legacy and canonical editor drafts without interpreting a site's own parameters", () => {
-  for (const lens of ["e", "edit"]) assert.equal(needsStorage(`?/${lens}?draft=${large}/mypage`), true);
-  assert.equal(needsStorage("?/e?draft=short/mypage"), false);
-  assert.equal(needsStorage(`?/v?/mypage?draft=${large}`), false);
-});
-
-test("marks an unavailable reference and preserves the return destination", async () => {
-  assert.equal(await drafts.expand("?/edit?draftKey=missing&redirect_route=%23%2Fhome/alice"),
-    "?/edit?redirect_route=%23%2Fhome&draftUnavailable=1/alice");
-});
-
-test("the loader shortens a MyPage link, restores its source and ignores stale replies", t => {
-  const browser = new EventTarget();
-  browser.setAttribute = (_, query) => { browser.query = query; };
-  const requests = [];
-  const visits = [];
-  let navigate;
-  globalThis.window = Object.assign(new EventTarget(), {
+function loader(t, getMedia = () => assert.fail("unexpected media read")) {
+  let navigate, displayed;
+  globalThis.window = {
     handleNavigation: handler => { navigate = handler; },
-    navigate: to => visits.push(to),
-    emit: (type, detail) => requests.push({ type, ...detail }),
-  });
+    navigate: query => { window.query = query; },
+  };
   t.after(() => { delete globalThis.window; });
-  const sync = draftRoutes(browser);
-  const inline = `?/e?draft=${large}/alice`;
-  const short = "?/e?draftKey=local/alice";
-  const reply = (id, query) => window.dispatchEvent(new CustomEvent(draftResult, { detail: { id, query } }));
+  const sync = draftRoutes({ setAttribute: (_, query) => { displayed = query; } }, { getMedia });
+  return { navigate, sync, displayed: () => displayed };
+}
 
-  navigate("#" + inline.slice(1));
-  assert.deepEqual(visits, []);
-  assert.equal(requests[0].query, inline);
-  reply(requests[0].id, short);
-  assert.deepEqual(visits, [short]);
-  window.query = short;
-  sync();
-  reply(requests[1].id, inline);
-  assert.equal(browser.query, inline);
+test("large source survives the e redirect and a browser remount on login", async t => {
+  const { navigate, sync, displayed } = loader(t);
+  const params = new URLSearchParams({ draft: large, redirect_route: "#/mypage?/alice" });
+  navigate("#/e?" + params + "/alice");
+  assert.equal(window.query, "?/e?redirect_route=%23%2Fmypage%3F%2Falice&draftOmitted=1/alice");
+  window.query = window.query.replace("?/e?", "?/edit?");
+  await sync();
+  const draft = "draft=" + encodeURIComponent(large);
+  assert.ok(displayed().includes(draft));
+  await sync();
+  assert.ok(displayed().includes(draft));
+  const link = window.query;
+  window.query = "?/home";
+  await sync();
+  window.query = link;
+  await sync();
+  assert.match(displayed(), /draftUnavailable=1/);
+});
 
-  navigate(inline);
-  navigate("#/home");
-  reply(requests[2].id, short);
-  assert.deepEqual(visits, [short, "#/home"]);
-  const nested = new Event(draftRequest, { cancelable: true });
-  browser.dispatchEvent(nested);
-  assert.equal(nested.defaultPrevented, true);
+test("a large edit reopens the public media on reload without uploading anything", async t => {
+  const calls = [];
+  const getMedia = async (...args) => {
+    calls.push(args);
+    return { data: new Blob(["original"]) };
+  };
+  const { navigate, sync } = loader(t, getMedia);
+  navigate(`?/edit?draft=${large}&baseDocument=one/site`);
+  await sync();
+  assert.equal(calls.length, 0);
+  assert.ok(window.query.length < 100);
+  const link = window.query;
+  const reload = loader(t, getMedia);
+  window.query = link;
+  await reload.sync();
+  assert.deepEqual(calls, [["one", { types: ["text/html"] }]]);
+  assert.match(reload.displayed(), /draft=original/);
+});
+
+test("leaves small drafts, blank drafts and site parameters alone", async t => {
+  const { navigate, sync, displayed } = loader(t);
+  for (const query of ["?/e?draft=&baseDocument=old/site", "?/edit?draft=hi/site", `?/v?/site?draft=${large}`]) {
+    navigate(query);
+    await sync();
+    assert.equal(displayed(), query);
+  }
+});
+
+test("a delayed echo cannot consume a newer large draft", async t => {
+  const { navigate, sync, displayed } = loader(t);
+  navigate(`?/e?draftSeq=1&draft=${large}/site`);
+  const first = window.query;
+  navigate(`?/e?draftSeq=2&draft=${large}latest/site`);
+  const second = window.query;
+  window.query = first;
+  await sync();
+  window.query = second;
+  await sync();
+  assert.ok(displayed().endsWith("latest/site"));
+});
+
+test("a late media response cannot replace the next page", async t => {
+  let resolve;
+  const { navigate, sync, displayed } = loader(t, () => new Promise(done => { resolve = done; }));
+  navigate("?/edit?baseDocument=one/site");
+  const load = sync();
+  navigate("?/home");
+  await sync();
+  resolve({ data: new Blob(["old"]) });
+  await load;
+  assert.equal(displayed(), "?/home");
 });
