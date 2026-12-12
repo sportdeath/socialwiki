@@ -20,7 +20,25 @@ export type PeripheralSession = {
 };
 export type PeripheralFeatures = {
   geolocation?: boolean;
+  screenWakeLock?: boolean;
   media?: MediaTrackSupportedConstraints;
+  displayCapture?: boolean;
+  audioOutput?: boolean;
+  serial?: boolean;
+  usb?: boolean;
+  hid?: boolean;
+  bluetooth?: boolean;
+  bluetoothList?: boolean;
+  bluetoothAvailability?: boolean;
+  bluetoothScan?: boolean;
+  midi?: boolean;
+  nfc?: boolean;
+  nfcLock?: boolean;
+  gamepad?: boolean;
+  vibration?: boolean;
+  sensors?: string[];
+  motion?: string[];
+  xr?: boolean;
   enumerateDevices?: boolean;
   filePickers?: string[];
   notifications?: { properties: string[]; maxActions?: number };
@@ -46,7 +64,16 @@ export type ParentMethods = {
 };
 export type ChildMethods = { update(id: number, value: PeripheralUpdate): void };
 export type PermissionDescription = { label: string };
-export type PermissionRequirement = PermissionDescription & { capability: string };
+export type PermissionRequirement = PermissionDescription & {
+  capability: string;
+  /** Wording after “Allow this site to” for a single action. */
+  action?: string;
+  needsActivation?: boolean;
+  /** Ask every time and never offer to remember this choice. */
+  singleUse?: boolean;
+  /** A selected device can be used while the chooser's document grant is active. */
+  reuseActive?: boolean;
+};
 export type HostAdapter = {
   features?: PeripheralFeatures;
   // Validate before prompting. The returned operation may touch native APIs

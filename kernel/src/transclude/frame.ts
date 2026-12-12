@@ -238,6 +238,8 @@ function createIframe() {
     "clipboard-read *",
     "clipboard-write *",
     "web-share *",
+    // The bridge delivers controller events after per-document authorization.
+    "gamepad 'none'",
   ].join("; ");
   return iframe;
 }

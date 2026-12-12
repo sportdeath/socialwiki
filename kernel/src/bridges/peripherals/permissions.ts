@@ -56,9 +56,17 @@ export function createPeripheralPermissions(options: {
         return [permissionKey(decision), decision];
       }));
     } catch { decisions = new Map(); } // Corrupt saved data must not authorize access.
+    stopRevoked(previous);
+  }
+  function stopRevoked(previous?: Map<string, Decision>) {
     for (const [stop, requested] of [...active]) {
-      if (requested.some((decision) => previous.get(permissionKey(decision))?.allow &&
-          !decisions.get(permissionKey(decision))?.allow)) stop();
+      const revoked = requested.some(scope => {
+        const key = permissionKey(scope);
+        const allowed = decisions.get(key)?.allow;
+        // A new block also ends one-time grants that were never stored.
+        return allowed === false ? granted.has(stop) : allowed === undefined && previous?.get(key)?.allow;
+      });
+      if (revoked) stop();
     }
   }
   function state(scope: PermissionScope): PermissionState {
@@ -133,7 +141,8 @@ export function createPeripheralPermissions(options: {
     authorize(source, permissions, signal, onRevoke) {
       if (signal.aborted) return Promise.resolve(false);
       if (!permissions.length) return Promise.resolve(true);
-      const requested = permissions.map((permission) => ({ ...permission, source, allow: true }));
+      const requested = permissions.map(({ capability, label }) => ({ capability, label, source, allow: true }));
+      const blocked = () => requested.some(scope => decisions.get(permissionKey(scope))?.allow === false);
       if (onRevoke) {
         active.set(onRevoke, requested);
         signal.addEventListener("abort", () => { active.delete(onRevoke); granted.delete(onRevoke); notify(); ui?.refresh(); }, { once: true });
@@ -141,16 +150,25 @@ export function createPeripheralPermissions(options: {
       const result = queue.then(async () => {
         if (signal.aborted) return false;
         load();
-        if (requested.some((decision) => decisions.get(permissionKey(decision))?.allow === false)) return false;
-        const missing = requested.filter((decision) => !decisions.has(permissionKey(decision)));
+        if (blocked()) return false;
+        const missing = permissions.filter(({ capability, singleUse, needsActivation, reuseActive }) => {
+          if (singleUse || (needsActivation && navigator.userActivation?.isActive === false)) return true;
+          const scope = { capability, source };
+          return reuseActive ? state(scope) !== "granted" : !decisions.has(permissionKey(scope));
+        });
         if (!missing.length) return true;
         const answer = await ask(source, missing, signal);
         if (signal.aborted) return false;
+        load(); // A different tab may have blocked the device while we were asking.
+        if (signal.aborted || blocked()) return false;
         if (answer.remember) {
-          load(); // Merge decisions saved by another tab while the prompt was open.
-          if (signal.aborted) return false;
-          for (const decision of missing) decisions.set(permissionKey(decision), { ...decision, allow: answer.allow });
+          for (const { capability, label, singleUse } of missing) {
+            if (singleUse) continue;
+            const decision = { source, capability, label, allow: answer.allow };
+            decisions.set(permissionKey(decision), decision);
+          }
           save();
+          if (!answer.allow) stopRevoked();
         }
         ui?.refresh();
         return answer.allow;

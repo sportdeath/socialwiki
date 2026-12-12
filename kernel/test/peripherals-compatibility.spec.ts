@@ -27,7 +27,7 @@ it("installs a permission bridge when the browser locks its native query method"
     return { stop() {} };
   });
   try {
-    installPermissionsAdapter({ start } as unknown as Parameters<typeof installPermissionsAdapter>[0]);
+    installPermissionsAdapter({ start, features: { geolocation: true } } as unknown as Parameters<typeof installPermissionsAdapter>[0]);
     expect(navigator.permissions).not.toBe(nativePermissions);
     expect(Object.getOwnPropertyDescriptor(nativePermissions, "query")?.value).toBe(nativeQuery);
     expect((await navigator.permissions.query({ name: "geolocation" })).state).toBe("prompt");
@@ -73,6 +73,31 @@ it("exposes the effective site/browser permission and change events without prom
   permissions.revoke({ source: [], capability: "geolocation" });
   expect(status.state).toBe("prompt");
   expect(listener).toHaveBeenCalledTimes(4); expect(onchange).toHaveBeenCalledTimes(4);
+});
+
+it("queries scoped speakers and never promises a screen without a fresh choice", async () => {
+  const native = permissionState("granted");
+  const permissions = createPeripheralPermissions({ storage: null, ask: async () => ({ allow: true, remember: true }) });
+  const service = createPeripheralsHost(new Map([["permissions", createPermissionsAdapter(native.native)]]), permissions);
+  service.features.audioOutput = service.features.displayCapture = true;
+  const original = Object.getOwnPropertyDescriptor(navigator, "permissions");
+  try {
+    installPermissionsAdapter(service);
+    const speaker = await navigator.permissions.query({ name: "speaker-selection" as PermissionName });
+    const display = await navigator.permissions.query({ name: "display-capture" as PermissionName });
+    expect(speaker.state).toBe("prompt");
+    await permissions.authorize([], [
+      { capability: speaker.name, label: "speaker" }, { capability: display.name, label: "screen" },
+    ], new AbortController().signal);
+    expect(speaker.state).toBe("granted");
+    expect(display.state).toBe("prompt");
+    native.change("denied");
+    expect(speaker.state).toBe("denied");
+    expect(display.state).toBe("denied");
+  } finally {
+    if (original) Object.defineProperty(navigator, "permissions", original);
+    else Reflect.deleteProperty(navigator, "permissions");
+  }
 });
 
 it("does not claim a permission was granted while the site prompt is pending", async () => {
@@ -125,6 +150,7 @@ it("enumerates devices without leaking another scope's labels, IDs or capabiliti
 
 it("supports an ordinary device selector and devicechange listener", async () => {
   const devices = mediaDevices();
+  const remove = vi.spyOn(devices.native, "removeEventListener");
   const permissions = createPeripheralPermissions({ storage: null, ask: async () => ({ allow: true, remember: false }) });
   const service = createPeripheralsHost(new Map([["media", createMediaAdapter(devices.native)]]), permissions);
   const current = new AbortController();
@@ -144,7 +170,9 @@ it("supports an ordinary device selector and devicechange listener", async () =>
     permissions.revoke({ source: [], capability: "camera" }); await flush();
     expect(changed).toHaveBeenCalledTimes(2);
     expect((await navigator.mediaDevices.enumerateDevices())[0].label).toBe("");
+    expect(remove).not.toHaveBeenCalled();
     navigator.mediaDevices.ondevicechange = null;
+    expect(remove).toHaveBeenCalledWith("devicechange", expect.any(Function));
   } finally {
     current.abort();
     if (original) Object.defineProperty(navigator, "mediaDevices", original);

@@ -53,21 +53,20 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
 
 The document runs in a sandboxed originless iframe. Some browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
 
-- You MAY use the following when available; some require user permission or interaction:
+- You MAY use the following features when available.
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
-  - Camera and microphone via `navigator.mediaDevices.getUserMedia()`
-  - Device location via `navigator.geolocation`
-  - Clipboard via `navigator.clipboard`
-  - Native sharing via `navigator.share`
-  - Notifications via `Notification`
-  - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
+  - Geolocation, camera, microphone, screen sharing and speaker selection
+  - Notifications, Web Share, clipboard, screen wake lock and Remote Playback
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`
   - Downloads are permitted via `<a href="..." download>`
+  - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
+  - Web Bluetooth (including LE scans), Web NFC, Web MIDI, WebUSB, WebHID and Web Serial
+  - Motion, orientation, Generic Sensors, gamepads and vibration
+  - Inline WebXR and `window.openXR(html)` for a separately authorized immersive viewer
 - Do NOT use `window.location`, `window.origin`, or `window.open`
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
-- Do NOT use screen capture, audio output selection, Web Serial, WebUSB, Web Bluetooth, WebHID, Web MIDI, or Web NFC. Do not assume other device APIs work.
 - External `fetch()` requests need the server to allow cross-origin requests; the document sends `Origin: null`.
 - Some external iframe embeds may not work, such as YouTube embeds. Test before relying on them or link instead.
 

@@ -59,8 +59,9 @@ Scripts, styles, images, ordinary web links, and other resources must use
 absolute URLs. Query-relative `?/...` links and root `#/...` or `#?...` links are reserved
 for Social.Wiki navigation.
 
-Peripheral inputs like location, microphone, camera, and serial access are currently not available
-to sandboxed documents, but support will likely be added in the near future (TODO).
+The host can grant individual documents access to peripherals supported by the browser,
+including location, camera, microphone, screen sharing, speakers, Serial, USB and HID.
+See the [peripherals guide](src/bridges/peripherals/README.md) for scope and API details.
 
 ### Portable navigation
 

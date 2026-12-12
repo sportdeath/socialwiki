@@ -1,7 +1,7 @@
 import type { TrackInfo } from "./shared";
 
-/** Camera frames travel directly to the leaf, with one outstanding pull at a time. */
-export function createVideoSender(track: MediaStreamTrack, fail: (error: unknown) => void) {
+/** Video frames travel directly to the leaf, with one outstanding pull at a time. */
+export function createVideoSender(track: MediaStreamTrack, fail: (error: unknown) => void, resize: () => void) {
   const video = document.createElement("video");
   if (typeof createImageBitmap !== "function" || typeof video.requestVideoFrameCallback !== "function") {
     throw new DOMException("Local camera delivery requires ImageBitmap and video frame callback support.", "NotSupportedError");
@@ -10,6 +10,7 @@ export function createVideoSender(track: MediaStreamTrack, fail: (error: unknown
   video.playsInline = true;
   video.setAttribute("aria-hidden", "true");
   video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+  video.addEventListener("resize", resize);
   video.srcObject = new MediaStream([track]);
   document.documentElement.append(video);
   const { port1, port2 } = new MessageChannel();
@@ -38,6 +39,7 @@ export function createVideoSender(track: MediaStreamTrack, fail: (error: unknown
   return { port: port2, stop() {
     if (stopped) return;
     stopped = true;
+    video.removeEventListener("resize", resize);
     if (callback !== undefined) video.cancelVideoFrameCallback(callback);
     port1.close(); port2.close();
     video.pause(); video.srcObject = null; video.remove();

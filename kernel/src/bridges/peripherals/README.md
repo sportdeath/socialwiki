@@ -4,12 +4,11 @@
 > by a human. Proceed with caution; it needs a thorough human review.
 
 One Penpal connection per iframe carries peripheral requests, results, and
-cancellation. A request-scoped `send` call carries adapter controls back to the
-host through the same ancestor chain; sibling frames cannot address one another's
-requests. Requests and open-document registrations use the same open/close
-subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
-media (camera/microphone), local files, and notifications. Add future adapters to the registry in `adapters/index.ts` without
-duplicating transport, scope composition, permission UI, or lifecycle cleanup.
+cancellation. A request-scoped `send` call carries controls back to the host
+through the same ancestor chain. Sibling frames cannot control each other's
+requests. Requests and document registrations share one subscription lifecycle.
+Register new adapters in [adapters/index.ts](adapters/index.ts) to reuse the
+transport, permission scopes, prompts and cleanup.
 
 - `parent.ts` assigns the containing transclusion's scope with the same
   `bridges/source.ts` helpers used by Graffiti. Each endpoint owns its request
@@ -70,10 +69,10 @@ Missing native file pickers stay absent, so ordinary `'showOpenFilePicker' in
 window` checks work in Firefox/Safari. `getSupportedConstraints()` uses the host
 snapshot and returns a fresh dictionary.
 
-`navigator.permissions.query({ name })` supports geolocation, camera,
-microphone, and notifications, with a PermissionStatus-shaped EventTarget, `state`, `onchange`, and
-`change` listeners. Queries do not prompt. They combine the calling document's
-site grant with the native browser grant; a pending site request is not a grant.
+`navigator.permissions.query({ name })` returns a PermissionStatus-shaped EventTarget
+with `state`, `onchange` and `change` listeners for the [bridged permissions](adapters/permissions/shared.ts).
+Queries combine the document's grant with the browser's permission without prompting.
+Screen sharing always requires a new surface choice.
 On engines that cannot query a particular native permission, only the site state
 is available; the native operation still enforces browser/OS permissions.
 Other permission names continue to use the browser's implementation.
@@ -258,8 +257,6 @@ Limits of API transparency:
   constraints if a concrete use case warrants the additional complexity.
 - `enabled` operates on receiving tracks. Disabling them silences/hides their
   output but does not release the host device. Use stop.
-- Screen capture and audio-output selection are not bridged. The mediaDevices
-  facade is an EventTarget, not a branded native MediaDevices instance.
 
 The [manual media fixture](../../../test/browser/audio/README.md) exercises both
 paths through nested sandboxed frames using the real kernel and browser APIs.
@@ -267,6 +264,23 @@ paths through nested sandboxed frames using the real kernel and browser APIs.
 The [media capture specification](https://www.w3.org/TR/mediacapture-streams/)
 and [canvas capture specification](https://w3c.github.io/mediacapture-fromelement/)
 define the native stream APIs. Browser media tests are manual.
+
+## Device bridge differences
+
+Bridged device objects can have different prototypes from their native counterparts.
+
+| API | What the bridge changes |
+| --- | --- |
+| Screen sharing | Uses the camera and microphone transports and their timing limits. Capture handles and `CaptureController` are unavailable. |
+| Speaker selection | Media elements and `AudioContext.setSinkId()` use scoped IDs and buffered stereo audio. Media elements route the first live audio track in `srcObject`. Revoking access silences Web Audio until the app selects an output again. |
+| Serial, USB, HID | Each scope lists only devices it chose in this tab. One document can open a device at a time. |
+| Bluetooth LE | Each scope sees its own advertisement filters and grants. Scanning alone gives no GATT access. |
+| MIDI | The host asks separately for System Exclusive. Synchronous `send()` cannot report later host errors. |
+| NFC | Scanning and writing have separate grants. Locking a tag requires confirmation every time. |
+| Gamepads | Adding a controller listener or calling `getGamepads()` starts authorization. Polling returns an empty list until the first snapshot arrives. |
+| Vibration | A `true` result means the request was queued. |
+| Motion and orientation | Readings use the same grants as the underlying sensors. Compass data also requires the magnetometer grant. |
+| WebXR | Inline sessions run in place. Call `await window.openXR(html)` from a click to open standalone HTML with one-time spatial tracking consent. The isolated viewer has no wiki bridges. Start the immersive session from a click inside it. The promise resolves when it closes. |
 
 ## Manual demo
 

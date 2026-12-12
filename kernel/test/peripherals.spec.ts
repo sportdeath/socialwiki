@@ -219,6 +219,33 @@ describe("shared peripheral grants", () => {
     expect(callback).toHaveBeenCalledTimes(1);
     controller.abort();
   });
+
+  it.each(["this tab", "another tab"])("a remembered block in %s ends a temporary grant", async tab => {
+    const ask = vi.fn<AskPermission>().mockResolvedValueOnce({ allow: true, remember: false })
+      .mockResolvedValue({ allow: false, remember: true });
+    const permissions = createPeripheralPermissions({ storage: localStorage, ask });
+    const active = new AbortController();
+    await permissions.authorize(source, requirements, active.signal, () => active.abort());
+    const blocker = tab === "this tab" ? permissions : createPeripheralPermissions({ storage: localStorage, ask });
+    expect(await blocker.authorize(source, requirements, new AbortController().signal)).toBe(false);
+    if (tab === "another tab") window.dispatchEvent(new StorageEvent("storage", { key: PERMISSION_STORAGE_KEY }));
+    expect(active.signal.aborted).toBe(true);
+    expect(permissions.state(request)).toBe("denied");
+  });
+
+  it("does not overwrite a newer block when an earlier prompt finishes", async () => {
+    const answer = Promise.withResolvers<{ allow: boolean; remember: boolean }>();
+    const ask = vi.fn(() => answer.promise);
+    const permissions = createPeripheralPermissions({ storage: localStorage, ask });
+    const signal = new AbortController().signal;
+    const pending = permissions.authorize(source, requirements, signal);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    const other = createPeripheralPermissions({ storage: localStorage, ask: async () => ({ allow: false, remember: true }) });
+    await other.authorize(source, requirements, signal);
+    answer.resolve({ allow: true, remember: true });
+    expect(await pending).toBe(false);
+    expect(permissions.state(request)).toBe("denied");
+  });
 });
 
 describe("combined peripheral grants", () => {

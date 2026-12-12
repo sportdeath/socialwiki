@@ -103,10 +103,11 @@ export function createPermissionUI(
     request.hidden = false;
     manager.hidden = true;
     const names = new Intl.ListFormat("en", { type: "conjunction" }).format(permissions.map(({ label }) => label));
-    find("h2").textContent = permissions.length === 1 && permissions[0].capability === "notifications"
-      ? "Allow this site to send you notifications?" : `Allow this site to access your ${names}?`;
+    const action = permissions.length === 1 ? permissions[0].action : undefined;
+    find("h2").textContent = `Allow this site to ${action ?? `access your ${names}`}?`;
     find("#source").textContent = label({ source });
     remember.checked = false;
+    remember.closest("label")!.hidden = permissions.some(permission => permission.singleUse);
     return new Promise((resolve) => {
       pending = { resolve, signal };
       signal.addEventListener("abort", dismiss, { once: true });
