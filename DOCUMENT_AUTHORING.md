@@ -429,14 +429,9 @@ Transclusion is including one Social.Wiki document within another.
   - `window.route.composeAddress(name: string, query: string): string`
   - `window.route.parseAddress(address?: string): { name: string; query: string }`
 - A site does NOT know its own name or full address, only its query (`window.query`). `window.address` is a subaddress that is part of the document's query.
-- Link to a site with `#/mypage`, edit it with `#/edit?/mypage`, or open its versions with `#/history?/mypage`. Older `v`, `e`, and `h` links redirect. A pinned source uses `#/view?version=MEDIA_ID/mypage`. Use `#/view?/edit` to view a site literally named `edit`.
-  - View simply displays the site, Edit opens the site up for editing, and History displays past site versions
-  - `viewAddress = siteAddress`
-  - `editAddress = window.route.composeAddress("edit", window.route.composeQuery(new URLSearchParams({ draft: " <!DOCTYPE html>...", redirect_route: "#/mysite" }), siteAddress))`
-  - For an absolute location, the lens address must be prepended with the root symbol `"#/"`. This symbol refers to a top-level "browser" document that typically provides an address bar and selects View/Edit/History based on its provided address.
-  - Navigation on-click: ``<a :href="`#/${viewAddress}`">``
-  - Programmatic navigation: ``window.navigate(`#/${viewAddress}`)``
-  - Get a shareable URL: ``window.urlFor(`#/${viewAddress}`)``
+- Use `#/mypage` to view a site, `#/edit?/mypage` to edit it, or `#/history?/mypage` to see past versions.
+  - Link to a site by address with ``<a :href="`#/${siteAddress}`">``.
+  - Navigate with ``window.navigate(`#/${siteAddress}`)`` or get a shareable URL with ``window.urlFor(`#/${siteAddress}`)``.
 - A site can be transcluded by reference via its address. The `src` attribute supersedes `srcdoc`; when `src` is set, its embedded query is used and the separate `query` attribute is ignored.
   - `<sw-transclude :src="siteAddress"></sw-transclude>`
 
