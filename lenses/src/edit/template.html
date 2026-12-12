@@ -1,6 +1,10 @@
 <template id="edit-template">
     <main>
-        <div v-if="siteMode === null" class="edit-loading" role="status">
+        <div v-if="draftUnavailable" class="edit-loading" role="alert">
+            <h1>This draft is unavailable in this browser.</h1>
+            <p><a :href="viewRoute">Open the published page</a> or <a :href="historyRoute">browse its history</a>.</p>
+        </div>
+        <div v-else-if="siteMode === null" class="edit-loading" role="status">
             <h1>{{ lookupError ? "Could not load this page for editing." : "Loading editor…" }}</h1>
             <button v-if="lookupError" @click="lookupError = false; lookupAttempt++">Retry</button>
             <sw-transclude v-if="sourceLookup" hidden :key="sourceLookup + ':' + lookupAttempt"

@@ -118,6 +118,7 @@ function setup() {
     const siteName = ref("");
     const siteQuery = ref("");
     const editParams = ref(new URLSearchParams());
+    const draftUnavailable = computed(() => editParams.value.get("draftUnavailable") === "1");
     const siteAddress = computed(() =>
         composeAddress(siteName.value, siteQuery.value),
     );
@@ -178,11 +179,11 @@ function setup() {
     const sourceLookup = ref("");
     const lookupError = ref(false);
     const lookupAttempt = ref(0);
-    function onSourceLookup(event: CustomEvent<{ status?: string; srcdoc?: string; document?: string }>) {
+    function onSourceLookup(event: CustomEvent<{ status?: string; srcdoc?: string; baseDocument?: string }>) {
         event.preventDefault();
         event.stopPropagation();
         if ((event.currentTarget as HTMLElement).getAttribute("src") !== sourceLookup.value) return;
-        const { status, srcdoc, document } = event.detail ?? {};
+        const { status, srcdoc, baseDocument } = event.detail ?? {};
         if (status === "error") { lookupError.value = true; return; }
         if ((status !== "ok" || typeof srcdoc !== "string") && status !== "not-found") return;
         sourceLookup.value = "";
@@ -191,9 +192,9 @@ function setup() {
         loadDraft(html);
         baselineHtml.value = html;
         siteMode.value = status === "ok" ? "edit" : "create";
-        if (typeof document === "string") {
+        if (typeof baseDocument === "string" || status === "not-found") {
             const params = new URLSearchParams(editParams.value);
-            params.set("baseDocument", document);
+            params.set("baseDocument", baseDocument ?? "");
             editParams.value = params;
         }
         window.emit("sw-lens-output", { status: "ok", srcdoc: html });
@@ -494,6 +495,7 @@ function setup() {
     return {
         sourceLookup, lookupError, lookupAttempt, onSourceLookup,
         activeProtection,
+        draftUnavailable,
         activeProtectionTrustSource,
         aiResultPasted,
         authoringGuideUrl,

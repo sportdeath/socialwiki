@@ -154,14 +154,16 @@ function setup() {
     const homeRoute = "?/Social.Wiki";
     const viewRoute = computed(() => composeQuery(undefined, browserAddress("v", siteAddress.value)));
     const editRoute = computed(() => {
-        // While already editing, preserve the live draft carried by this route.
-        // From View or History, seed Edit with the document that lens produced.
+        // The current publication can be resolved from the clean editor URL.
+        if (lens.value === "v" && !lensParams.value?.has("version")) {
+            return composeQuery(undefined, browserAddress("e", siteAddress.value));
+        }
+        // Keep an in-progress draft or the historical source selected by the reader.
         const editParams =
             lens.value === "e"
                 ? new URLSearchParams(lensParams.value)
                 : new URLSearchParams(
-                    (lens.value === "h" || lensParams.value?.has("version")) && srcdoc.value
-                        ? { draft: srcdoc.value } : undefined,
+                    srcdoc.value ? { draft: srcdoc.value } : undefined,
                 );
         return composeQuery(undefined,
             browserAddress("e", siteAddress.value, editParams)
