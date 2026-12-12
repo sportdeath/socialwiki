@@ -56,14 +56,14 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
 - You MAY use the following features when available.
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
-  - Camera, microphone, screen sharing, speaker selection and Remote Playback
-  - Web Serial, WebUSB, WebHID, Web Bluetooth (including LE scans), Web MIDI and Web NFC
-  - Gamepads, vibration, Generic Sensors, motion, orientation and geolocation
-  - Inline WebXR and `window.openXR(html)` for a separately authorized immersive viewer
-  - Screen wake lock, clipboard, Web Share and notifications
-  - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
+  - Geolocation, camera, microphone, screen sharing and speaker selection
+  - Notifications, Web Share, clipboard, screen wake lock and Remote Playback
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`
   - Downloads are permitted via `<a href="..." download>`
+  - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
+  - Web Bluetooth (including LE scans), Web NFC, Web MIDI, WebUSB, WebHID and Web Serial
+  - Motion, orientation, Generic Sensors, gamepads and vibration
+  - Inline WebXR and `window.openXR(html)` for a separately authorized immersive viewer
 - Do NOT use `window.location`, `window.origin`, or `window.open`
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
