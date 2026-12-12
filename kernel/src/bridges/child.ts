@@ -1,6 +1,7 @@
 import type { BridgedServices } from "./shared";
 import { installAutosizeChild } from "./autosize/child";
 import { installEventsChild } from "./events/child";
+import { installEmbedsChild } from "./embeds/child";
 import { installDocumentMetadataChild } from "./document-metadata/child";
 import { installGraffitiChild } from "./graffiti/child";
 import { installHistoryChild } from "./history/child";
@@ -14,6 +15,7 @@ import { installGuardIdentity } from "./graffiti/identity";
 export function installChildBridgeEndpoints() : BridgedServices {
   const guardPath = installGuardIdentity(consumeFrameData("guardPath"));
   const events = installEventsChild();
+  const embeds = installEmbedsChild(events, guardPath[0]);
   installDocumentMetadataChild(events);
   const createGraffiti = installGraffitiChild();
   const resolve = installResolutionChild(events);
@@ -21,5 +23,5 @@ export function installChildBridgeEndpoints() : BridgedServices {
   installHistoryChild(events, documentRoute);
   const autosize = installAutosizeChild(events);
   const peripherals = installPeripheralsChild();
-  return { guardPath, createGraffiti, resolve, documentRoute, peripherals, autosize };
+  return { guardPath, createGraffiti, resolve, documentRoute, peripherals, autosize, embeds };
 }

@@ -1,6 +1,7 @@
 import type { BridgedServices } from "./shared";
 import { installAutosizeParent } from "./autosize/parent";
 import { installEventsParent } from "./events/parent";
+import { installEmbedsParent } from "./embeds/parent";
 import { installDocumentMetadataParent } from "./document-metadata/parent";
 import { installGraffitiParent } from "./graffiti/parent";
 import { installHistoryParent } from "./history/parent";
@@ -22,6 +23,7 @@ export function createParentBridgeEndpointInstaller(
     onEvent: (event: CustomEvent<unknown>) => void,
   ) => {
     const events = installEventsParent(iframe, onEvent);
+    const stopEmbeds = installEmbedsParent(iframe, events, bridgedServices.embeds);
     const metadataBridge = installDocumentMetadataParent(events);
     const navigationBridge = installNavigationParent(
       host,
@@ -39,6 +41,7 @@ export function createParentBridgeEndpointInstaller(
         navigationBridge.destroy();
         stopHistoryBridge();
         metadataBridge.destroy();
+        stopEmbeds();
         autosizeBridge.destroy();
         resolution.destroy();
         events.destroy();

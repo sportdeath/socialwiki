@@ -2,6 +2,7 @@ import type { ParentBridgeEndpointInstaller } from "../bridges/parent";
 import type { NavigableTransclude } from "../bridges/navigation/shared";
 import type { ResolvedDocument } from "../bridges/resolution/shared";
 import { LoadingPage, ErrorPage } from "../status-pages";
+import { prepareEmbed } from "../bridges/embeds/frames";
 
 /** The state and resources tied to the current physical iframe. */
 type DisplayedFrame = {
@@ -120,6 +121,8 @@ export class TranscludeFrame {
         'script[src="https://social.wiki/init.js"]',
       );
       if (script) {
+        // Prevent duplicate provider requests before the child's observer runs.
+        for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe[src]")) prepareEmbed(frame, "");
         script.removeAttribute("src");
         script.text = await this.#runtimeSource;
         if (generation !== this.#generation) return;

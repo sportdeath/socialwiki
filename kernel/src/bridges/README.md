@@ -44,6 +44,11 @@ helpers, and future guarded bridges should use the same identity logic.
   absolute HTTPS URLs or image `data:` URLs. Document serialization resolves
   relative icon URLs from fetched documents first; unresolved relative and blob
   URLs are ignored.
+- `embeds`: renders external HTTP(S) iframes in the host while their placeholders
+  stay in the document layout. Each ancestor clips its own layer and reports
+  available scrolling. The provider keeps its origin and has no wiki bridges.
+  The placeholder's `contentWindow` cannot drive the provider's messaging API.
+  Geometry updates are asynchronous and approximate complex CSS effects.
 - `graffiti`: a [graffiti](https://github.com/graffiti-garden/graffiti) connection.
 - `peripherals`: a shared guarded connection for browser capabilities, with
   adapters for geolocation, camera/microphone, local files, notifications,
