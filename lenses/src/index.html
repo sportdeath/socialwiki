@@ -22,6 +22,20 @@
             src="./init.js"
             data-document-route="#/"
         ></script>
+        <script type="module">
+            import { pageRedirect } from "./utils/browser-route.ts";
+
+            if (window.top === window) {
+                // Resolve built-in redirects before the host reads the hash.
+                // Back then skips the alias, even on an old bookmarked URL.
+                function redirect() {
+                    const target = pageRedirect(location.hash);
+                    if (target) history.replaceState(history.state, "", target);
+                }
+                redirect();
+                window.addEventListener("hashchange", redirect, { capture: true });
+            }
+        </script>
         <script vite-ignore src="./locator.js"></script>
         <script type="module">
             import { startBrowserLoader } from "./bootstrap.ts";

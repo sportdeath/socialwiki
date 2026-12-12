@@ -41,6 +41,8 @@ import {
 import { ErrorPage, LoadingPage } from "../utils/status-pages";
 import { siteChannels } from "../utils/site-channel";
 
+import { browserAddress } from "../utils/browser-route";
+
 const { composeAddress, composeQuery, parseAddress } = window.route;
 
 function emitLensOutput(status: string, srcdoc?: string) {
@@ -121,7 +123,7 @@ function setup() {
     if (!latest || latest.value.action !== "Protect site") return null;
     return latest;
   });
-  const trustedEditorsRoute = "#/v?/trusted-editors";
+  const trustedEditorsRoute = "#/trusted-editors";
 
   const graffiti = useGraffiti();
   const restoringVersionUrl = ref<string | null>(null);
@@ -286,23 +288,17 @@ function setup() {
   );
   const previewHref = computed(() =>
     previewAddress.value
-      ? `#/${composeAddress("v", previewAddress.value)}`
+      ? `#/${composeAddress("view", previewAddress.value)}`
       : undefined,
   );
   const viewAddress = computed(
     () =>
-      `#/${composeAddress(
-        "v",
-        composeQuery(
-          undefined,
-          composeAddress(siteName.value, siteQuery.value),
-        ),
-      )}`,
+      `#/${browserAddress("v", composeAddress(siteName.value, siteQuery.value))}`,
   );
   const editAddress = computed(
     () =>
       `#/${composeAddress(
-        "e",
+        "edit",
         composeQuery(
           new URLSearchParams({
             draft: previewHtml.value,

@@ -5,6 +5,7 @@ import type {
   JSONSchema,
 } from "@graffiti-garden/api";
 import { loadDocument } from "../../../kernel/src/bridges/resolution/document";
+import { composeQuery, parseAddress } from "../../../kernel/src/route";
 import { lensesUrl } from "../utils/locator";
 import { useGraffitiDiscover } from "@graffiti-garden/wrapper-vue";
 import { nextTick, ref, watch } from "vue";
@@ -126,11 +127,15 @@ export function useLensSources(
   }
 
   const resolveDocument = async (src: string, signal?: AbortSignal) => {
+    const { name, query } = parseAddress(src);
+    if (name === "edit" || name === "history") {
+      return { srcdoc: await getSource(name === "edit" ? "e" : "h", signal), query };
+    }
     return {
       srcdoc: await getSource("v", signal),
       query: src.startsWith("?")
         ? src
-        : window.route.composeQuery(undefined, src),
+        : composeQuery(undefined, src),
     };
   };
 

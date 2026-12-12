@@ -104,8 +104,7 @@
         <sw-transclude
             v-else-if="
                 session !== undefined &&
-                routeReady &&
-                (lens === 'v' || directLensSource !== undefined)
+                routeReady
             "
             :key="`${session?.actor ?? 'anonymous'}:${lens}:${lensRevision}`"
             :id="lens"
@@ -120,9 +119,7 @@
                         : lens
             "
             :route="lensRoute"
-            :src="lens === 'v' ? lensQuery : undefined"
-            :srcdoc="lens === 'v' ? undefined : directLensSource"
-            :query="lens === 'v' ? undefined : lensQuery"
+            :src="lensSource"
             @sw-lens-output="onLensOutput"
             @sw-document-metadata="onLensMetadata"
         ></sw-transclude>

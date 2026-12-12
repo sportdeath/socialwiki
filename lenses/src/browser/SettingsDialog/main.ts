@@ -7,8 +7,9 @@ import DialogFrame from "../../utils/DialogFrame/main";
 import type { Lens } from "../../utils/lenses";
 import type { LensSources } from "../lens-resolver";
 import type { BrowserHistory } from "../browser-history";
+import { readBrowserAddress } from "../../utils/browser-route";
 
-const { composeAddress, composeQuery, parseAddress, parseQuery } = window.route;
+const { composeAddress, composeQuery } = window.route;
 type Props = { modelValue: boolean; lensSources: LensSources; browserHistory: BrowserHistory };
 function setupSettingsDialog(props: Props, { emit }: { emit: (event: "update:modelValue", value: boolean) => void }) {
     const open = computed({
@@ -49,8 +50,7 @@ function setupSettingsDialog(props: Props, { emit }: { emit: (event: "update:mod
         try {
             const draft = await props.lensSources.getSource(lens);
             const currentBrowserAddress = window.address ?? "";
-            const { query } = parseAddress(currentBrowserAddress);
-            const { address: siteAddress } = parseQuery(query);
+            const { site: siteAddress } = readBrowserAddress(currentBrowserAddress);
             const editableSiteAddress = composeAddress(
                 lens,
                 composeQuery(
@@ -63,7 +63,7 @@ function setupSettingsDialog(props: Props, { emit }: { emit: (event: "update:mod
                 composeQuery(
                     undefined,
                     composeAddress(
-                        "e",
+                        "edit",
                         composeQuery(
                             new URLSearchParams({ draft }),
                             editableSiteAddress,

@@ -1,6 +1,6 @@
 # Social.Wiki
 
-Social.Wiki is a reimagining of the web where all sites can be collaboratively edited like Wikipedia articles. Social.Wiki can be used to create a variety of interactive social sites including those for [microblogging](https://social.wiki/#/v?/stanza), [messaging](https://social.wiki/#/v?/pinkcord), [ridesharing](https://social.wiki/#/v?/rideshare), [playing games](https://social.wiki/#/v?/pixelart), and much more.
+Social.Wiki is a reimagining of the web where all sites can be collaboratively edited like Wikipedia articles. Social.Wiki can be used to create a variety of interactive social sites including those for [microblogging](https://social.wiki/#/stanza), [messaging](https://social.wiki/#/pinkcord), [ridesharing](https://social.wiki/#/rideshare), [playing games](https://social.wiki/#/pixelart), and much more.
 
 ## Resources
 

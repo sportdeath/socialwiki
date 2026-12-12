@@ -38,7 +38,7 @@ export const SiteNotFound = (siteName: string, initUrl: string) => `
     </head>
     <body>
         <h1 class="status">Nothing here…yet.</h1>
-        <a class="status-button" href="${escapeHtml(`#/${window.route.composeAddress("e", window.route.composeQuery(undefined, siteName))}`)}">
+        <a class="status-button" href="${escapeHtml(`#/${window.route.composeAddress("edit", window.route.composeQuery(undefined, siteName))}`)}">
             Edit site
         </a>
     </body>

@@ -207,7 +207,7 @@ export function wikify(options: WikifyOptions): void {
         }
         params.set("redirect_route", window.urlFor(siteQuery.value || "?/"));
         const address = window.route.composeAddress(
-          "e", window.route.composeQuery(params, siteAddress.value),
+          "edit", window.route.composeQuery(params, siteAddress.value),
         );
         editUrl.value = `#/${address}`;
       } catch {
