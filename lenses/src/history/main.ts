@@ -1,5 +1,6 @@
 import ProtectionNotice from "../utils/ProtectionNotice/main";
 import TwoPaneLayout from "../utils/TwoPaneLayout/main";
+import EditorProfileLink from "../utils/EditorProfileLink/main";
 import type { GraffitiSession } from "@graffiti-garden/api";
 import {
   createSiteVersion,
@@ -12,7 +13,6 @@ import {
 } from "../utils/site-versions";
 import {
   useGraffiti,
-  GraffitiActorToHandle,
   useGraffitiDiscover,
   useGraffitiSession,
   GraffitiPlugin,
@@ -509,7 +509,7 @@ function setup() {
 
 createApp({
   template: "#history-template",
-  components: { TwoPaneLayout, ProtectionNotice, GraffitiActorToHandle },
+  components: { TwoPaneLayout, ProtectionNotice, EditorProfileLink },
   setup,
 }).use(GraffitiPlugin, { graffiti: new window.Graffiti() })
   .mount("#app");

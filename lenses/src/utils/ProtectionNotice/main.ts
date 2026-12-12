@@ -1,4 +1,4 @@
-import { GraffitiActorToHandle } from "@graffiti-garden/wrapper-vue";
+import EditorProfileLink from "../EditorProfileLink/main";
 import { defineComponent } from "vue";
 
 function setupProtectionNotice() {
@@ -13,6 +13,6 @@ export default defineComponent({
     isProtectionBySessionActor: Boolean,
     activeProtectionTrustSource: {},
   },
-  components: { GraffitiActorToHandle },
+  components: { EditorProfileLink },
   setup: setupProtectionNotice,
 });

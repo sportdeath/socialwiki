@@ -1,0 +1,5 @@
+<template id="editor-profile-link-template">
+    <a v-if="handle" :href="'#/v?/mypage?/' + handle">{{ handle }}</a>
+    <span v-else-if="error || handle === null">Unknown editor</span>
+    <span v-else>Loading…</span>
+</template>

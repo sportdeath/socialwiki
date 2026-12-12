@@ -7,7 +7,7 @@
         </template>
         <template v-else-if="activeProtection">
             <strong>
-                <graffiti-actor-to-handle :actor="activeProtection.actor"></graffiti-actor-to-handle>
+                <editor-profile-link :actor="activeProtection.actor"></editor-profile-link>
             </strong>,
             <template v-if="activeProtectionTrustSource === 'default'">
                 a default
