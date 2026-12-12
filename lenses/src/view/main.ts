@@ -6,14 +6,7 @@ import {
 } from "@graffiti-garden/wrapper-vue";
 import type { TranscludeElement } from "../../../kernel/src/transclude/element";
 import { lensesUrl } from "../utils/locator";
-import {
-  siteStateSchema,
-  normalizeSiteVersions,
-  pickVersion,
-  sortSiteVersions,
-} from "../utils/site-versions";
-import { sortProtectionHistory } from "../utils/protection";
-import { isProtectionObject } from "../utils/schemas";
+import { selectSiteVersion, siteStateSchema } from "../utils/site-versions";
 import { useTrustContext } from "../utils/use-trust-context";
 import { siteChannels } from "../utils/site-channel";
 import {
@@ -167,24 +160,7 @@ function setup() {
       let mediaAddress = requestedVersion;
       if (!mediaAddress) {
         if (!editors) return;
-        const values = objects.value;
-        const siteVersions = sortSiteVersions(
-          normalizeSiteVersions(values, name),
-        );
-        const protectionAnnotations = values
-          .filter(isProtectionObject)
-          .filter((object) => object.value["site name"] === name);
-        const protectionHistory = sortProtectionHistory(
-          protectionAnnotations,
-          editors,
-        );
-        const isProtected =
-          protectionHistory.at(0)?.value.action === "Protect site";
-        const selectedVersion = pickVersion(
-          siteVersions,
-          editors,
-          isProtected,
-        );
+        const selectedVersion = selectSiteVersion(objects.value, name, editors);
         if (!selectedVersion) {
           emitLensOutput("not-found");
           showDocument(SiteNotFound(address, initUrl), "not-found");
