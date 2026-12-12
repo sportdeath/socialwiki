@@ -8,7 +8,14 @@ import {
 } from "../../utils/site-versions";
 import DialogFrame from "../../utils/DialogFrame/main";
 import { siteChannels } from "../../utils/site-channel";
-type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; baseDocument: string | null; publishing: boolean; emptySource: boolean };
+type Props = {
+    modelValue: boolean;
+    siteName: string;
+    sourceSiteName: string;
+    baseDocument: string | null;
+    publishing: boolean;
+    emptySource: boolean;
+};
 type Emit = {
     (event: "publish", siteName: string, summary: string,
         versions: SiteVersionObject[]): void;
@@ -28,7 +35,9 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     );
     const publishAudienceConfirmed = ref(false);
     const emptyConfirmed = ref(false);
-    watch([() => props.emptySource, publishDialogSiteName], () => { emptyConfirmed.value = false; }, { flush: "sync" });
+    const confirmed = computed(() =>
+        publishAudienceConfirmed.value && (!props.emptySource || emptyConfirmed.value),
+    );
     const checkingVersions = ref(false);
     const normalizedPublishSiteName = computed(() =>
         publishDialogSiteName.value.trim(),
@@ -67,8 +76,15 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         () => `#/v?/${normalizedPublishSiteName.value}`,
     );
     // The author confirms the destination and revision they saw before the final poll.
-    watch([normalizedPublishSiteName, previewShowsSite, conflict, () => latest.value?.url], () => {
+    watch([
+        normalizedPublishSiteName,
+        previewShowsSite,
+        conflict,
+        () => latest.value?.url,
+        () => props.emptySource,
+    ], () => {
         publishAudienceConfirmed.value = false;
+        emptyConfirmed.value = false;
     }, { flush: "sync" });
 
     onMounted(async () => {
@@ -97,12 +113,11 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     }
 
     async function submitPublishDialog() {
-        if (props.publishing || checkingVersions.value || (props.emptySource && !emptyConfirmed.value)) return;
+        if (props.publishing || checkingVersions.value || !confirmed.value) return;
         checkingVersions.value = true;
         try {
             await poll();
-            if (!open.value || isFirstPoll.value || discoveryError.value || !publishAudienceConfirmed.value) return;
-            if (props.emptySource && !emptyConfirmed.value) return;
+            if (!open.value || isFirstPoll.value || discoveryError.value || !confirmed.value) return;
             emit("publish", normalizedPublishSiteName.value, normalizedPublishSummary.value, versions.value);
         } finally {
             checkingVersions.value = false;

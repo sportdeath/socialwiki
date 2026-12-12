@@ -586,20 +586,17 @@
         const pageVersions = computed(() =>
           versions.value
             .filter(version => version.actor === actor.value && version.value["site name"] === actor.value)
-            .slice()
             .sort((a, b) => b.value.time - a.value.time)
         );
         const latestVersion = computed(() => pageVersions.value[0]);
-        const previousPageHref = computed(() => {
-          const prior = pageVersions.value[1];
-          return prior && "#/" + window.route.composeAddress("v", window.route.composeQuery(
-            new URLSearchParams({ version: prior.value.document }), actor.value));
-        });
-        const historyHref = computed(() => {
-          const prior = pageVersions.value[1];
-          return "#/" + window.route.composeAddress("h", window.route.composeQuery(
-            prior ? new URLSearchParams({ version: prior.url }) : undefined, actor.value));
-        });
+        // Repeated publications can point to the same empty or unavailable file.
+        const previousVersion = computed(() => pageVersions.value.find(
+          version => version.value.document !== latestVersion.value?.value.document
+        ));
+        function versionHref(lens, version) {
+          const params = version ? new URLSearchParams({ version }) : undefined;
+          return "#/" + window.route.composeAddress(lens, window.route.composeQuery(params, actor.value));
+        }
 
         // The same starter document is displayed until publication and supplied
         // to Edit as its first draft. Its owner is fixed when it is created.
@@ -661,10 +658,12 @@
         const pageRoute = computed(() => pageHref(handle.value));
         const currentDraft = computed(() => latestVersion.value ? pageHtml.value : starterHtml.value);
         const editHref = computed(() => {
-          if (!actor.value || versionsLoading.value || !currentDraft.value) return "";
+          if (!actor.value || versionsLoading.value || versionsError.value ||
+              documentLoading.value || documentError.value) return "";
           const site = window.route.composeAddress(actor.value, "");
           const params = new URLSearchParams({
             draft: currentDraft.value,
+            baseDocument: latestVersion.value?.value.document ?? "",
             siteMode: latestVersion.value ? "edit" : "create",
             redirect_route: "#/" + window.route.composeAddress(
               "v", window.route.composeQuery(undefined,
@@ -684,7 +683,7 @@
           profilesLoading, profilesError, accountProfilesLoading,
           accountProfilesError, bioPreview, relativeTime,
           actor, myHandle, versionsLoading, versionsError,
-          latestVersion, pageHtml, starterHtml, documentLoading, documentError, editHref, previousPageHref, historyHref,
+          latestVersion, previousVersion, versionHref, pageHtml, starterHtml, documentLoading, documentError, editHref,
           editTipDismissed, editTipPointerOpen, editTipFocusOpen,
           closeEditTipFocus, dismissEditTip, onEmbeddedPageTitle,
         };
@@ -795,8 +794,10 @@
     <main v-else-if="latestVersion && (documentError || !pageHtml.trim())" class="page-view">
       <p v-if="documentError" role="alert">{{ documentError }}</p>
       <h2 v-else>This published version is empty.</h2>
-      <p v-if="previousPageHref"><a :href="previousPageHref">View the previous version</a></p>
-      <p><a :href="historyHref">Open page history</a> to review or restore a revision.</p>
+      <p v-if="previousVersion">
+        <a :href="versionHref('v', previousVersion.value.document)">View the previous version</a>
+      </p>
+      <p><a :href="versionHref('h', previousVersion?.url)">Open page history</a> to review or restore a revision.</p>
     </main>
     <main v-else class="page-view">
       <sw-transclude :id="'mypage:' + actor" :name="handle + '\u2019s page'"

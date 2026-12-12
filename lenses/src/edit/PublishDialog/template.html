@@ -78,7 +78,12 @@
 
             <p v-if="emptySource" class="publish-audience-checkbox">
                 <label>
-                    <input type="checkbox" v-model="emptyConfirmed" required />
+                    <input
+                        type="checkbox"
+                        v-model="emptyConfirmed"
+                        required
+                        :disabled="publishing || checkingVersions"
+                    />
                     Publish an empty page. Visitors will see a blank revision.
                 </label>
             </p>

@@ -30,12 +30,12 @@ async function check(input: HTMLInputElement) {
   await nextTick();
 }
 
-async function openDialog(baseDocument?: string) {
+async function openDialog(props: { baseDocument?: string; emptySource?: boolean } = {}) {
   objects.value = [publication(1)];
   document.body.innerHTML = publishTemplate + dialogTemplate + '<div id="app"></div>';
   const publish = vi.fn();
   app = createApp(PublishDialog, {
-    modelValue: true, siteName: "garden", baseDocument, publishing: false, onPublish: publish,
+    modelValue: true, siteName: "garden", publishing: false, onPublish: publish, ...props,
   });
   app.config.compilerOptions.isCustomElement = tag => tag === "sw-transclude";
   app.mount("#app");
@@ -47,7 +47,7 @@ async function openDialog(baseDocument?: string) {
 }
 
 it("requires the author to review a revision discovered during the final publish check", async () => {
-  const { form, publish, audience, submit } = await openDialog("media-1");
+  const { form, publish, audience, submit } = await openDialog({ baseDocument: "media-1" });
   poll.mockImplementationOnce(async () => { objects.value = [publication(1), publication(2)]; });
   await check(audience);
   submit();
@@ -68,4 +68,23 @@ it("also clears confirmation when a custom lens omitted the draft's base", async
   submit();
   await vi.waitFor(() => expect(audience.checked).toBe(false));
   expect(publish).not.toHaveBeenCalled();
+});
+
+it("requires separate consent for an empty draft and resets it for a different site", async () => {
+  const { form, publish, audience, submit } = await openDialog({ emptySource: true });
+  const empty = form.querySelector<HTMLInputElement>('label input[type="checkbox"]')!;
+  await check(audience);
+  submit();
+  expect(empty.required).toBe(true);
+  expect(poll).not.toHaveBeenCalled();
+  await check(empty);
+  submit();
+  await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+  const site = form.querySelector<HTMLInputElement>('input[type="text"]')!;
+  site.value = "other-site";
+  site.dispatchEvent(new Event("input", { bubbles: true }));
+  await nextTick();
+  expect(empty.checked).toBe(false);
+  expect(audience.checked).toBe(false);
 });
