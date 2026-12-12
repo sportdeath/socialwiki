@@ -1,5 +1,5 @@
 import type { HostAdapter, PeripheralSession, PeripheralsService } from "../shared";
-import { expose, watchWindowEvent } from "./events";
+import { expose, watchEvent } from "./events";
 import { serializeError } from "./errors";
 
 type Snapshot = Omit<Gamepad, "vibrationActuator"> & { effects?: string[] };
@@ -14,13 +14,14 @@ function snapshot(pad: Gamepad): Snapshot {
 }
 
 export function createGamepadAdapter(read = navigator.getGamepads?.bind(navigator)): HostAdapter {
-  const motors = new WeakMap<GamepadHapticActuator, object>();
+  // A rejected request does not necessarily preempt the playing effect.
+  const effects = new Set<{ motor: GamepadHapticActuator; owner: AbortSignal }>();
+  const latest = (motor: GamepadHapticActuator) => [...effects].findLast(effect => effect.motor === motor);
   return {
     features: { gamepad: !!read },
     prepare(method, args) {
       if (!read || method !== "getGamepads" || args.length) throw new TypeError("Invalid gamepad request.");
       return { permissions: [{ capability: "gamepad", label: "gamepads and controller vibration" }], start(update) {
-        const active = new Map<GamepadHapticActuator, object>();
         const controller = new AbortController();
         const { signal } = controller;
         let previous: (Snapshot | null)[] = [];
@@ -46,28 +47,24 @@ export function createGamepadAdapter(read = navigator.getGamepads?.bind(navigato
         return {
           async send(message) {
             const { index, effect, params } = message as Rumble;
-            const pad = Number.isInteger(index) && previous[index] && read()[index];
-            const motor = pad && pad.id === previous[index]?.id && pad.vibrationActuator;
-            if (!motor || signal.aborted || document.hidden) throw new DOMException("Controller unavailable.", "InvalidStateError");
-            if (!effect) return active.has(motor) && motors.get(motor) === active.get(motor) ? motor.reset() : "preempted";
+            const pad = !signal.aborted && !document.hidden && Number.isInteger(index) && previous[index] && read()[index];
+            const motor = pad && pad.connected && pad.id === previous[index]?.id && pad.vibrationActuator;
+            if (!motor) throw new DOMException("Controller unavailable.", "InvalidStateError");
+            if (effect === undefined) return latest(motor)?.owner === signal ? motor.reset() : "preempted";
             if (effect !== "dual-rumble" && effect !== "trigger-rumble") throw new TypeError("Unknown gamepad effect.");
-            // A newer effect can preempt an older one, even in this session.
-            const run = {};
-            motors.set(motor, run);
-            active.set(motor, run);
+            const run = { motor, owner: signal };
+            effects.add(run);
             try { return await motor.playEffect(effect, params); }
-            finally {
-              if (motors.get(motor) === run) motors.delete(motor);
-              if (active.get(motor) === run) active.delete(motor);
-            }
+            finally { effects.delete(run); }
           },
           stop() {
             controller.abort();
             cancelAnimationFrame(frame);
-            for (const [motor, run] of active) {
-              if (motors.get(motor) === run) void motor.reset().catch(() => {});
+            for (const run of effects) {
+              if (run.owner !== signal) continue;
+              if (latest(run.motor) === run) void run.motor.reset().catch(() => {});
+              effects.delete(run);
             }
-            active.clear();
           },
         };
       } };
@@ -105,19 +102,25 @@ export function gamepadReader(service: PeripheralsService, target = window) {
   }
   let polling = false;
   let observers = 0;
+  let closed = false;
   function stop() {
     session?.stop();
     session = undefined;
     receive([]);
-    target.removeEventListener("pagehide", stop);
   }
+  target.addEventListener("pagehide", () => {
+    closed = true;
+    stop();
+  }, { once: true });
   function start() {
-    if (!session) {
-      session = service.start({ source: [], capability: "gamepad", method: "getGamepads", args: [] }, event => {
-        receive(event.type === "data" ? event.value as (Snapshot | null)[] : []);
-      });
-      target.addEventListener("pagehide", stop, { once: true });
-    }
+    if (closed || session) return;
+    session = service.start({ source: [], capability: "gamepad", method: "getGamepads", args: [] }, event => {
+      if (event.type === "data") receive(event.value as (Snapshot | null)[]);
+      else {
+        session = undefined;
+        receive([]);
+      }
+    });
   }
   function observe() {
     ++observers;
@@ -128,9 +131,9 @@ export function gamepadReader(service: PeripheralsService, target = window) {
     };
   }
   function read() {
-    // getGamepads is synchronous. Poll the latest authorized snapshots.
+    // A polling loop gets one attempt. A fresh listener can retry after denial.
+    if (!polling && !observers) start();
     polling = true;
-    start();
     return pads.slice();
   }
   return { read, observe };
@@ -140,6 +143,6 @@ export function installGamepads(service: PeripheralsService) {
   if (!service.features.gamepad) return;
   const { read, observe } = gamepadReader(service);
   expose(navigator, "getGamepads", read);
-  watchWindowEvent("gamepadconnected", observe);
-  watchWindowEvent("gamepaddisconnected", observe);
+  watchEvent(window, "gamepadconnected", observe);
+  watchEvent(window, "gamepaddisconnected", observe);
 }

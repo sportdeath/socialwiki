@@ -1,6 +1,6 @@
 import type { HostAdapter, PeripheralsService } from "../shared";
 import { restoreError, serializeError } from "./errors";
-import { expose, watchWindowEvent } from "./events";
+import { expose, watchEvent } from "./events";
 
 const classes = {
   devicemotion: "DeviceMotionEvent",
@@ -74,7 +74,7 @@ export function installMotion(service: PeripheralsService, target: Window = wind
   for (const type of (service.features.motion ?? []) as MotionType[]) {
     const EventClass = Reflect.get(target, classes[type]);
     if (!EventClass) continue;
-    watchWindowEvent(type, () => {
+    watchEvent(target, type, () => {
       const session = service.start({ source: [], capability: "motion", method: type, args: [] }, update => {
         if (update.type !== "data") return;
         const data = update.value as DeviceMotionEventInit | Orientation;

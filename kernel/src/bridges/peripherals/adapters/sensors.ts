@@ -38,25 +38,27 @@ export function createSensorAdapter(native: object = window): HostAdapter {
         start(update) {
           const controller = new AbortController();
           const { signal } = controller;
-          let sensor: NativeSensor | undefined;
+          let sensor: NativeSensor;
           const emit = (value: SensorUpdate) => update({ type: "data", value });
+          const fail = (error: unknown) => update({ type: "error", ...serializeError(error) });
           try {
             sensor = new Sensor({ frequency, referenceFrame });
             sensor.addEventListener("activate", () => emit({ type: "activate" }), { signal });
             sensor.addEventListener("reading", () => {
-              if (sensor?.timestamp == null) return;
-              const values = Object.fromEntries(fields.map(key => [key, Reflect.get(sensor!, key)]));
-              const matrix = sensor.populateMatrix ? new Float64Array(16) : undefined;
-              if (matrix) sensor.populateMatrix!(matrix);
-              emit({ type: "reading", time: performance.timeOrigin + sensor.timestamp, fields: values, matrix });
+              try {
+                if (sensor.timestamp == null) return;
+                const values = Object.fromEntries(fields.map(key => [key, Reflect.get(sensor, key)]));
+                let matrix: Float64Array | undefined;
+                if (sensor.populateMatrix) {
+                  matrix = new Float64Array(16);
+                  sensor.populateMatrix(matrix);
+                }
+                emit({ type: "reading", time: performance.timeOrigin + sensor.timestamp, fields: values, matrix });
+              } catch (error) { fail(error); }
             }, { signal });
-            sensor.addEventListener("error", event => {
-              update({ type: "error", ...serializeError((event as Event & { error: Error }).error) });
-            }, { signal });
+            sensor.addEventListener("error", event => fail((event as Event & { error: Error }).error), { signal });
             sensor.start();
-          } catch (error) {
-            update({ type: "error", ...serializeError(error) });
-          }
+          } catch (error) { fail(error); }
           return { stop() { controller.abort(); sensor?.stop(); } };
         },
       };
@@ -90,9 +92,13 @@ export function sensorClass(name: SensorName, service: PeripheralsService): new 
       if (fields.includes("quaternion")) expose(this.prototype, "populateMatrix", function (
         this: Sensor, target: Float32Array | Float64Array | DOMMatrix
       ) {
+        const isBuffer = ArrayBuffer.isView(target);
+        if (isBuffer && (!(target instanceof Float32Array || target instanceof Float64Array) || target.length < 16)) {
+          throw new TypeError("Expected at least 16 floating-point entries.");
+        }
         const matrix = this.#reading?.matrix;
         if (!matrix) throw new DOMException("No orientation reading.", "NotReadableError");
-        if (ArrayBuffer.isView(target)) target.set(matrix);
+        if (isBuffer) target.set(matrix);
         else target.setMatrixValue("matrix3d(" + matrix.join(",") + ")");
       });
     }

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createGamepadAdapter, gamepadReader } from "../src/bridges/peripherals/adapters/gamepads";
 import { createSensorAdapter, sensorClass } from "../src/bridges/peripherals/adapters/sensors";
-import { watchWindowEvent } from "../src/bridges/peripherals/adapters/events";
+import { watchEvent } from "../src/bridges/peripherals/adapters/events";
 import { createVibrationAdapter, vibrationControl } from "../src/bridges/peripherals/adapters/vibration";
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
@@ -41,10 +41,33 @@ it("asks for all underlying sensors and clears readings when a single grant is r
   const matrix = new Float32Array(16);
   Reflect.get(sensor, "populateMatrix").call(sensor, matrix);
   expect(matrix[0]).toBe(42);
+  expect(() => Reflect.get(sensor, "populateMatrix").call(sensor, new Float32Array(8))).toThrow(TypeError);
+  expect(() => Reflect.get(sensor, "populateMatrix").call(sensor, new Uint8Array(16))).toThrow(TypeError);
   revoke("gyroscope");
   expect(hardware!.stop).toHaveBeenCalledOnce();
   expect(error.mock.calls[0][0].error.name).toBe("NotAllowedError");
   expect(sensor).toMatchObject({ activated: false, hasReading: false, timestamp: null, quaternion: null });
+});
+
+it("releases a sensor whose native orientation reading becomes unavailable", async () => {
+  let native: Orientation;
+  class Orientation extends EventTarget {
+    timestamp = 1;
+    start() { native = this; this.dispatchEvent(new Event("activate")); }
+    stop = vi.fn();
+    populateMatrix() { throw new DOMException("No reading.", "NotReadableError"); }
+  }
+  const { service } = setup("sensor", createSensorAdapter({ RelativeOrientationSensor: Orientation }));
+  const Sensor = sensorClass("RelativeOrientationSensor", service);
+  const sensor = new Sensor();
+  const error = vi.fn();
+  sensor.addEventListener("error", error);
+  sensor.start();
+  await vi.waitFor(() => expect(sensor.activated).toBe(true));
+  native!.dispatchEvent(new Event("reading"));
+  expect(error.mock.calls[0][0].error.name).toBe("NotReadableError");
+  expect(sensor.hasReading).toBe(false);
+  expect(native!.stop).toHaveBeenCalledOnce();
 });
 
 it("exposes read-only sensor fields and independent event handlers on the prototype", () => {
@@ -111,13 +134,63 @@ it("starts gamepad delivery for listeners and keeps the first snapshot visible i
   const target = new EventTarget() as Window;
   const pad = { id: "Gamepad", index: 0, connected: true, buttons: [], axes: [], timestamp: 1 };
   const { service, ask } = setup("gamepad", createGamepadAdapter(() => [pad as unknown as Gamepad]));
+  const start = vi.spyOn(service, "start");
   const { read, observe } = gamepadReader(service, target);
-  watchWindowEvent("gamepadconnected", observe, target);
+  watchEvent(target, "gamepadconnected", observe);
   const event = await new Promise(resolve => {
     target.addEventListener("gamepadconnected", e => resolve([e.gamepad, read()[0]]), { once: true });
   });
   expect(event).toMatchObject([pad, pad]);
   expect(ask).toHaveBeenCalledOnce();
+  target.addEventListener("gamepaddisconnected", () => read());
+  target.dispatchEvent(new Event("pagehide"));
+  expect(read()).toEqual([]);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it("does not lose control of a running motor when another frame's effect is rejected", async () => {
+  const motor = {
+    playEffect: vi.fn().mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new TypeError()),
+    reset: vi.fn(async () => "complete"),
+  };
+  const pad = { id: "Gamepad", index: 0, connected: true, buttons: [], axes: [], timestamp: 1, vibrationActuator: motor };
+  const { service } = setup("gamepad", createGamepadAdapter(() => [pad as unknown as Gamepad]));
+  const update = vi.fn();
+  const connect = (id: string) => service.start({
+    source: [{ id, name: id }], capability: "gamepad", method: "getGamepads", args: [],
+  }, update);
+  const first = connect("first"), second = connect("second");
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  const effect = { index: 0, effect: "dual-rumble" };
+  void first.send!(effect);
+  await expect(second.send!(effect)).rejects.toThrow(TypeError);
+  await expect(second.send!({ index: 0 })).resolves.toBe("preempted");
+  second.stop();
+  expect(motor.reset).not.toHaveBeenCalled();
+  first.stop();
+  expect(motor.reset).toHaveBeenCalledOnce();
+});
+
+it("lets a new controller listener retry denial or revocation without prompting on every poll", async () => {
+  const target = new EventTarget() as Window;
+  const pad = { id: "Pad", index: 0, connected: true, buttons: [], axes: [], timestamp: 1 };
+  const { service, ask, revoke } = setup("gamepad", createGamepadAdapter(() => [pad as unknown as Gamepad]));
+  ask.mockResolvedValueOnce({ allow: false, remember: false });
+  const { read, observe } = gamepadReader(service, target);
+  watchEvent(target, "gamepadconnected", observe);
+  const start = vi.spyOn(service, "start");
+  const connected = vi.fn();
+  read();
+  await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce());
+  for (let i = 1; i <= 2; ++i) {
+    expect(read()).toEqual([]);
+    expect(read()).toEqual([]);
+    expect(start).toHaveBeenCalledTimes(i);
+    target.addEventListener("gamepadconnected", connected, { once: true });
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(i));
+    expect(read()[0]).toMatchObject(pad);
+    revoke();
+  }
   target.dispatchEvent(new Event("pagehide"));
 });
 
@@ -125,7 +198,7 @@ it("shares one subscription across listener styles until the last listener leave
   const target = new EventTarget() as Window;
   const stop = vi.fn(), start = vi.fn(() => stop);
   const signal = new AbortController();
-  watchWindowEvent("gamepadconnected", start, target);
+  watchEvent(target, "gamepadconnected", start);
   const listener = { handleEvent: vi.fn() };
   const other = new EventTarget();
   target.addEventListener.call(other, "gamepadconnected", listener);
