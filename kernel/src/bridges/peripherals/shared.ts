@@ -39,7 +39,6 @@ export type PeripheralFeatures = {
   sensors?: string[];
   motion?: string[];
   xr?: boolean;
-  embed?: boolean;
   enumerateDevices?: boolean;
   filePickers?: string[];
   notifications?: { properties: string[]; maxActions?: number };

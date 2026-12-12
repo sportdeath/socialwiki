@@ -68,7 +68,7 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
 - External `fetch()` requests need the server to allow cross-origin requests; the document sends `Origin: null`.
-- For YouTube and similar players, call `window.openEmbed(url)` from a click to open the provider's HTTPS embed URL in a dialog.
+- Some external iframe embeds may not work, such as YouTube embeds. Test before relying on them or link instead.
 
 ### Routing
 

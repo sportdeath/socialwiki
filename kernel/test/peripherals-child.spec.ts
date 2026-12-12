@@ -62,16 +62,6 @@ describe("peripherals child subscriptions", () => {
     await expect(session.send!(message)).rejects.toThrow("unavailable");
     expect(host.send).toHaveBeenCalledTimes(1);
   });
-  it("distinguishes invalid arguments from an unavailable bridge", async () => {
-    const service = installPeripheralsChild();
-    const host = remote();
-    host.open.mockRejectedValue(Object.assign(new Error("Invalid URL"), { name: "TypeError" }));
-    rpc.resolve(host);
-    const update = vi.fn();
-    service.start(request, update);
-    await flush();
-    expect(update).toHaveBeenCalledExactlyOnceWith({ type: "error", name: "TypeError", message: "Invalid URL" });
-  });
   it("reports an RPC failure and ignores late updates after cancellation", async () => {
     const service = installPeripheralsChild();
     const host = remote(); host.open.mockRejectedValue(new Error("Connection lost"));

@@ -18,7 +18,6 @@ import { installNfc } from "./nfc/child";
 import { createSensorAdapter, installSensors } from "./sensors";
 import { createMotionAdapter, installMotion } from "./motion";
 import { createXRAdapter, installXR } from "./xr";
-import { createEmbedAdapter, installEmbed } from "./embed";
 import { createGamepadAdapter, installGamepads } from "./gamepads";
 import { createVibrationAdapter, installVibration } from "./vibration";
 
@@ -44,7 +43,6 @@ export function createHostAdapters(): ReadonlyMap<string, HostAdapter> {
     ["sensor", createSensorAdapter()],
     ["motion", createMotionAdapter()],
     ["xr", createXRAdapter()],
-    ["embed", createEmbedAdapter()],
     ["gamepad", createGamepadAdapter()],
     ["vibration", createVibrationAdapter()],
     ["file-system", createFileSystemAdapter()],
@@ -63,7 +61,6 @@ export function installPeripheralAdapters(service: PeripheralsService) {
   installSensors(service);
   installMotion(service);
   installXR(service);
-  installEmbed(service);
   installGamepads(service);
   installVibration(service);
   installFileSystemAdapter(service);
