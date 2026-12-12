@@ -174,7 +174,8 @@ export function buildConfig(
       modulePreload: false,
       rollupOptions: {
         input: entries[entry],
-        external: isPackageImport,
+        // The loader runs before the sandbox's import map is available.
+        external: entry === "index" ? [] : isPackageImport,
         output: {
           paths: (specifier) =>
             browserImports.includes(specifier)
