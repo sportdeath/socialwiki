@@ -15,12 +15,12 @@ function edit(query: string) {
 }
 
 /** Only the top-level wiki accesses this origin's IndexedDB. Frames receive normal draft parameters. */
-export function createEditorDrafts(factory: IDBFactory = indexedDB) {
+export function createEditorDrafts(factory?: IDBFactory) {
   const owned = new Set<string>();
   let connection: Promise<IDBDatabase> | undefined;
   function database() {
     return connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open("socialwiki-editor-drafts", 1);
+      const request = (factory ?? window.indexedDB).open("socialwiki-editor-drafts", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("drafts", { keyPath: "id" }).createIndex("saved", "saved");
       request.onerror = () => { connection = undefined; reject(request.error); };
       request.onsuccess = () => {
