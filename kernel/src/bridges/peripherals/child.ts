@@ -36,9 +36,14 @@ export function installPeripheralsChild(): PeripheralsService {
     subscriptions.set(id, { kind: value.kind, update, close });
     void connection.promise.then((remote) => {
       if (subscriptions.has(id)) return remote.open(id, value);
-    }).catch(() => {
+    }).catch((error) => {
       if (!subscriptions.has(id)) return;
       close();
+      // Penpal preserves the name of a host-side validation error.
+      if (error?.name === "TypeError" || error?.name === "RangeError") {
+        update({ type: "error", name: error.name, message: error.message });
+        return;
+      }
       update({ type: "error", name: "NotReadableError", message: "The peripherals bridge is unavailable." });
     });
     return { stop: close, async send(message: unknown) {
