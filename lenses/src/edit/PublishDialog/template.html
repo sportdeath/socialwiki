@@ -76,6 +76,17 @@
                 </label>
             </div>
 
+            <p v-if="emptySource" class="publish-audience-checkbox">
+                <label>
+                    <input
+                        type="checkbox"
+                        v-model="emptyConfirmed"
+                        required
+                        :disabled="publishing || checkingVersions"
+                    />
+                    Publish an empty page. Visitors will see a blank revision.
+                </label>
+            </p>
             <p class="publish-license">
                 By publishing changes, you irrevocably agree to release your
                 contribution under the
