@@ -50,6 +50,8 @@ Building will automatically happen when you push changes to GitHub, but you can 
 npm run build
 ```
 
+To save a public site's HTML locally, run `npm run --silent read-site -- mypage > mypage.html`.
+
 ## How to Cite
 
 To cite Social.Wiki, you can use the following BibTeX:

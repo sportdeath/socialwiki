@@ -4,6 +4,7 @@ import {
   createSiteVersion,
   normalizeSiteVersions,
   selectPreviousVersions,
+  selectSiteVersion,
   sortSiteVersions,
 } from "../src/utils/site-versions.ts";
 
@@ -17,6 +18,19 @@ function version(url, time, previous = []) {
     },
   };
 }
+
+test("View and read-site honor protection from trusted editors only", () => {
+  const original = version("original", 1);
+  const guest = { ...version("guest", 2), actor: "did:example:bob" };
+  const protection = {
+    url: "protect", actor: original.actor,
+    value: { action: "Protect site", "site name": "site", time: 3 },
+  };
+  const records = [guest, original, protection];
+  assert.equal(selectSiteVersion(records, "site", [])?.url, guest.url);
+  assert.equal(selectSiteVersion(records, "site", [original.actor])?.url, original.url);
+  assert.equal(selectSiteVersion([guest, protection], "site", [original.actor]), null);
+});
 
 test("a long sequential history needs only its final tip", () => {
   const history = Array.from({ length: 10_000 }, (_, i) =>
