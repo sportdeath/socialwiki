@@ -16,7 +16,8 @@ import {
 export function installNavigationChild(events: EventsChild) {
   window.route = route;
   window.handleNavigation = handleNavigation;
-  window.navigate = (to: string) => events.emit(NAVIGATE_EVENT, { to });
+  window.navigate = (to, options) => events.emit(NAVIGATE_EVENT,
+    options?.replace ? { to, replace: true } : { to });
 
   let currentAddress: string | undefined;
   let currentParamsSerialized: string | undefined;

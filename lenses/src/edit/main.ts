@@ -1,3 +1,4 @@
+import { browserAddress } from "../utils/browser-route";
 import { createApp } from "vue";
 import { GraffitiPlugin } from "@graffiti-garden/wrapper-vue";
 import {
@@ -125,11 +126,11 @@ function setup() {
     );
     const historyRoute = computed(
         () =>
-            `#/${composeAddress("h", composeQuery(undefined, siteAddress.value))}`,
+            `#/${browserAddress("h", siteAddress.value)}`,
     );
     const viewRoute = computed(
         () =>
-            `#/${composeAddress("v", composeQuery(undefined, siteAddress.value))}`,
+            `#/${browserAddress("v", siteAddress.value)}`,
     );
     // A caller can return to a page or external URL after editing. A relative
     // query would navigate within the Edit lens instead of leaving it.
@@ -174,6 +175,29 @@ function setup() {
     const initialDraftForPath = () =>
         selectedPath.value === "local" || selectedPath.value === "code"
             ? starterHtml : "";
+    const sourceLookup = ref("");
+    const lookupError = ref(false);
+    const lookupAttempt = ref(0);
+    function onSourceLookup(event: CustomEvent<{ status?: string; srcdoc?: string; document?: string }>) {
+        event.preventDefault();
+        event.stopPropagation();
+        if ((event.currentTarget as HTMLElement).getAttribute("src") !== sourceLookup.value) return;
+        const { status, srcdoc, document } = event.detail ?? {};
+        if (status === "error") { lookupError.value = true; return; }
+        if ((status !== "ok" || typeof srcdoc !== "string") && status !== "not-found") return;
+        sourceLookup.value = "";
+        lookupError.value = false;
+        const html = status === "ok" ? srcdoc! : initialDraftForPath();
+        loadDraft(html);
+        baselineHtml.value = html;
+        siteMode.value = status === "ok" ? "edit" : "create";
+        if (typeof document === "string") {
+            const params = new URLSearchParams(editParams.value);
+            params.set("baseDocument", document);
+            editParams.value = params;
+        }
+        window.emit("sw-lens-output", { status: "ok", srcdoc: html });
+    }
     const isProtectionBySessionActor = computed(
         () =>
             !!activeProtection.value &&
@@ -202,8 +226,6 @@ function setup() {
             ? routePath : null;
 
         const searchDraft = lensParams.get("draft");
-        // The browser seeds Edit with the displayed document as a draft. Without
-        // one, default to Create; siteMode carries that choice through later drafts.
         if (lensParams.get("aiPasted") === "1") aiResultPasted.value = true;
         const routeMode = lensParams.get("siteMode");
         const incomingDraftSeq = Number(lensParams.get("draftSeq"));
@@ -217,11 +239,19 @@ function setup() {
         if (didChangeSite || baselineHtml.value === null) {
             cancelDraftUpdate();
             localDraftSeq = 0;
+            sourceLookup.value = "";
+            lookupError.value = false;
             // An empty draft is intentional; only a missing draft uses the path's base.
             if (searchDraft !== null) {
                 loadDraft(searchDraft);
                 baselineHtml.value = searchDraft;
                 siteMode.value = routeMode === "create" ? "create" : "edit";
+            } else if (!routeMode && nextSiteName) {
+                // A shared editor link has no draft. Resolve it through the reader's View lens.
+                baselineHtml.value = null;
+                siteMode.value = null;
+                sourceLookup.value = composeQuery(undefined, window.address);
+                return;
             } else {
                 loadDraft(initialDraftForPath());
                 baselineHtml.value = "";
@@ -443,16 +473,9 @@ function setup() {
             baselineHtml.value = nextPublishedHtml;
             resetPublishReminderState();
             window.navigate(
-                redirectRoute.value ?? `#/${composeAddress(
-                    "v",
-                    composeQuery(
-                        undefined,
-                        composeAddress(
-                            publishName,
-                            selectedPath.value === "duplicate" ? "" : siteQuery.value,
-                        ),
-                    ),
-                )}`,
+                redirectRoute.value ?? `#/${browserAddress("v", composeAddress(
+                    publishName, selectedPath.value === "duplicate" ? "" : siteQuery.value,
+                ))}`,
             );
         } catch (error) {
             console.error("Error publishing changes:", error);
@@ -469,6 +492,7 @@ function setup() {
     onQueryChange();
 
     return {
+        sourceLookup, lookupError, lookupAttempt, onSourceLookup,
         activeProtection,
         activeProtectionTrustSource,
         aiResultPasted,

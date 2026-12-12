@@ -429,10 +429,10 @@ Transclusion is including one Social.Wiki document within another.
   - `window.route.composeAddress(name: string, query: string): string`
   - `window.route.parseAddress(address?: string): { name: string; query: string }`
 - A site does NOT know its own name or full address, only its query (`window.query`). `window.address` is a subaddress that is part of the document's query.
-- Sites can be linked to through one of three built-in root "lenses": View (`v`), Edit (`e`), and History (`h`).
+- Link to a site with `#/mypage`, edit it with `#/edit?/mypage`, or open its versions with `#/history?/mypage`. Older `v`, `e`, and `h` links redirect. A pinned source uses `#/view?version=MEDIA_ID/mypage`. Use `#/view?/edit` to view a site literally named `edit`.
   - View simply displays the site, Edit opens the site up for editing, and History displays past site versions
-  - `viewAddress = window.route.composeAddress("v", window.route.composeQuery(undefined, siteAddress))`
-  - `editAddress = window.route.composeAddress("e", window.route.composeQuery(new URLSearchParams({ draft: " <!DOCTYPE html>...", redirect_route: "#/v?/mysite" }), siteAddress))`
+  - `viewAddress = siteAddress`
+  - `editAddress = window.route.composeAddress("edit", window.route.composeQuery(new URLSearchParams({ draft: " <!DOCTYPE html>...", redirect_route: "#/mysite" }), siteAddress))`
   - For an absolute location, the lens address must be prepended with the root symbol `"#/"`. This symbol refers to a top-level "browser" document that typically provides an address bar and selects View/Edit/History based on its provided address.
   - Navigation on-click: ``<a :href="`#/${viewAddress}`">``
   - Programmatic navigation: ``window.navigate(`#/${viewAddress}`)``
@@ -512,15 +512,14 @@ Transclusion is including one Social.Wiki document within another.
   - Use `actorToHandle` / `handleToActor` (or their Vue wrappers) for translation.
 - Use friendly UI labels: "user/account" instead of actor; "page/topic/space" instead of channel.
 - In people-based apps, make first contacts discoverable (e.g., a directory, shared-space participants, or invite link). In cases where a handle must be entered, show the user their own handle as an example.
-- Images, video, and other media cannot be embedded within the HTML unless very small. Often it makes sense for assets to be editable within the app (e.g. a profile has a profile picture editor). Otherwise, assets can be uploaded via <https://social.wiki/#/v?/imager>.
-- Linkify user-generated text (posts, messages): recognize HTTP(S) URLs and site links beginning `#/`. Show the site name for links such as `#/v?/mysite` -> `<a href="#/v?/mysite">mysite</a>`:
+- Images, video, and other media cannot be embedded within the HTML unless very small. Often it makes sense for assets to be editable within the app (e.g. a profile has a profile picture editor). Otherwise, assets can be uploaded via <https://social.wiki/#/imager>.
+- Linkify user-generated text (posts, messages): recognize HTTP(S) URLs and site links beginning `#/`. Show the site name for links such as `#/mysite` -> `<a href="#/mysite">mysite</a>`:
 
   ```js
   const parts = text.split(/(https?:\/\/[^\s<>"']+|#\/[^\s<>"']+)/g); // odd-index parts are links
   function linkText(href) {
     if (!href.startsWith("#/")) return href;
-    const { query } = window.route.parseAddress(href.slice(2));
-    return window.route.parseQuery(query).address || href;
+    return window.route.parseAddress(href.slice(2)).name || href;
   }
   ```
 

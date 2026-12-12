@@ -8,7 +8,6 @@ import {
     onMounted,
     onUnmounted,
     ref,
-    watch,
 } from "vue";
 import {
     useGraffiti,
@@ -16,14 +15,15 @@ import {
 } from "@graffiti-garden/wrapper-vue";
 import { useLensSources } from "./lens-resolver";
 import { useBrowserHistory } from "./browser-history";
-import { ErrorPage } from "../utils/status-pages";
+import { browserAddress, readBrowserAddress } from "../utils/browser-route";
+import type { GovernanceLens } from "../utils/lenses";
 import {
     applyDocumentMetadata,
     isDocumentMetadata,
 } from "../../../kernel/src/bridges/document-metadata/shared";
 
 function setup() {
-    const { composeAddress, composeQuery, parseAddress, parseQuery } = window.route;
+    const { composeQuery, parseAddress } = window.route;
 
     const graffiti = useGraffiti();
     const session = useGraffitiSession();
@@ -36,7 +36,7 @@ function setup() {
     const lensRevision = lensSources.revision;
     window.handleDocumentResolution(lensSources.resolveDocument);
 
-    const lens = ref("");
+    const lens = ref<GovernanceLens>("v");
     const lensParams = ref<URLSearchParams | undefined>(undefined);
     const siteAddress = ref<string | undefined>(undefined);
     const browserHistory = useBrowserHistory(siteAddress);
@@ -51,58 +51,13 @@ function setup() {
     const lensQuery = computed(() =>
         composeQuery(lensParams.value, siteAddress.value),
     );
-    // A lens's query says what it displays; its route identifies the public
-    // document from which descendant links resolve. Edit and History are that
-    // document themselves, so their routes are `?/e` and `?/h`. View is
-    // transparent to the site it renders, so its route must identify that site.
-    // For example, displaying Social.Wiki?/guide gives View the route
-    // ?/v?/Social.Wiki: /guide remains query state inside the rendered site.
-    const lensRoute = computed(() => {
-        if (lens.value !== "v") return composeQuery(undefined, lens.value);
-
-        // Lens parameters select the rendered version and therefore remain part
-        // of its public identity; only the query delegated to the site is omitted.
-        const { name: siteName } = parseAddress(siteAddress.value);
-        return composeQuery(
-            undefined,
-            composeAddress(
-                lens.value,
-                composeQuery(lensParams.value, siteName),
-            ),
-        );
-    });
-    const directLensSource = ref<string>();
-    let directLensLoad = 0;
-
-    watch(
-        [lens, () => session.value && session.value.actor, lensRevision],
-        async ([currentLens]) => {
-            const load = ++directLensLoad;
-            directLensSource.value = undefined;
-            if (session.value === undefined || currentLens === "v") return;
-
-            if (currentLens !== "e" && currentLens !== "h") {
-                directLensSource.value = ErrorPage(
-                    `Unknown lens: ${currentLens || "(empty)"}`,
-                );
-                return;
-            }
-
-            try {
-                const source = await lensSources.getSource(currentLens);
-                if (load === directLensLoad) directLensSource.value = source;
-            } catch (error) {
-                if (load === directLensLoad) {
-                    console.error(`Could not load the ${currentLens} lens`, error);
-                    const name = currentLens === "e" ? "Edit" : "History";
-                    directLensSource.value = ErrorPage(
-                        `Could not load the ${name} lens: ${error instanceof Error ? error.message : String(error)}`,
-                    );
-                }
-            }
-        },
-        { immediate: true },
-    );
+    // View passes the site's public address through to its document. Edit and
+    // History consume their own page name and receive the site as their query.
+    const lensRoute = computed(() => composeQuery(undefined, lens.value === "v"
+        ? browserAddress("v", parseAddress(siteAddress.value).name, lensParams.value)
+        : lens.value === "e" ? "edit" : "history"));
+    const lensSource = computed(() => lens.value === "v" ? lensQuery.value
+        : browserAddress(lens.value, siteAddress.value, lensParams.value));
 
     function syncNav() {
         isSmall.value = !mq.matches;
@@ -127,34 +82,9 @@ function setup() {
     }
 
     function applyAddress(address: string) {
-        const { name, query } = parseAddress(address);
-        const { params, address: nestedAddress } = parseQuery(query);
-
-        // A bare address is a site without a lens.
-        if (!query.length) {
-            window.navigate(
-                composeQuery(
-                    undefined,
-                    composeAddress(
-                        "v",
-                        composeQuery(undefined, name || "Social.Wiki"),
-                    ),
-                ),
-            );
-            return;
-        }
-
-        // An existing lens with no site displays the home site.
-        if (!nestedAddress?.length) {
-            window.navigate(
-                composeQuery(
-                    undefined,
-                    composeAddress(
-                        name || "v",
-                        composeQuery(params, "Social.Wiki"),
-                    ),
-                ),
-            );
+        const { lens: name, site: nestedAddress, params, canonical } = readBrowserAddress(address);
+        if (address !== canonical) {
+            window.navigate(composeQuery(undefined, canonical), { replace: true });
             return;
         }
 
@@ -221,12 +151,8 @@ function setup() {
         window.removeEventListener("querychange", syncAddress);
     });
 
-    const homeRoute = "?/v?/Social.Wiki";
-    const viewRoute = computed(() =>
-        composeQuery(undefined,
-            composeAddress("v", composeQuery(undefined, siteAddress.value)),
-        )
-    );
+    const homeRoute = "?/Social.Wiki";
+    const viewRoute = computed(() => composeQuery(undefined, browserAddress("v", siteAddress.value)));
     const editRoute = computed(() => {
         // While already editing, preserve the live draft carried by this route.
         // From View or History, seed Edit with the document that lens produced.
@@ -234,16 +160,17 @@ function setup() {
             lens.value === "e"
                 ? new URLSearchParams(lensParams.value)
                 : new URLSearchParams(
-                    srcdoc.value ? { draft: srcdoc.value } : undefined,
+                    (lens.value === "h" || lensParams.value?.has("version")) && srcdoc.value
+                        ? { draft: srcdoc.value } : undefined,
                 );
         return composeQuery(undefined,
-            composeAddress("e", composeQuery(editParams, siteAddress.value))
+            browserAddress("e", siteAddress.value, editParams)
         );
     });
     const historyRoute = computed(() =>
         composeQuery(
             undefined,
-            composeAddress("h", composeQuery(undefined, siteAddress.value)),
+            browserAddress("h", siteAddress.value),
         )
     );
 
@@ -260,17 +187,14 @@ function setup() {
             // and just update the site address
             return composeQuery(
                 undefined,
-                composeAddress(
-                    lens.value,
-                    composeQuery(lensParams.value, inputAddress),
-                ),
+                browserAddress(lens.value, inputAddress, lensParams.value),
             );
         }
 
         // Otherwise, navigate to the view lens
         return composeQuery(
             undefined,
-            composeAddress("v", composeQuery(undefined, inputAddress)),
+            browserAddress("v", inputAddress),
         );
     }
 
@@ -301,7 +225,7 @@ function setup() {
 
     return {
         browserHistory,
-        directLensSource,
+        lensSource,
         editRoute,
         historyRoute,
         homeRoute,
@@ -310,7 +234,6 @@ function setup() {
         lens,
         lensDiscoveryError,
         lensDiscoveryLoading,
-        lensQuery,
         lensRevision,
         lensRoute,
         lensSources,

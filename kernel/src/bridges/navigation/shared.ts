@@ -29,7 +29,7 @@ declare global {
      * unchanged so each ancestor may interpret, rewrite, or forward it. If no
      * handler does, the containing transclusion applies its `route` default.
      */
-    navigate: (to: string) => void;
+    navigate: (to: string, options?: { replace?: boolean }) => void;
 
     /** Return the absolute HTTP(S) URL for a route or absolute HTTP(S) link. */
     urlFor: (to: string) => string;
@@ -93,6 +93,7 @@ export interface NavigableTransclude extends HTMLElement {
 type NavigationHandler = (
   to: string,
   transclude: NavigableTransclude,
+  replace?: boolean,
 ) => void;
 let navigationHandler: NavigationHandler | undefined;
 
@@ -107,7 +108,9 @@ export function dispatchNavigation(
   to: string,
   transclude: NavigableTransclude,
   fallback: () => void,
+  replace = false,
 ) {
-  if (navigationHandler) navigationHandler(to, transclude);
+  if (navigationHandler && replace) navigationHandler(to, transclude, true);
+  else if (navigationHandler) navigationHandler(to, transclude);
   else fallback();
 }

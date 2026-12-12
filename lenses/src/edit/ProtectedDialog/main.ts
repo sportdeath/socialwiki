@@ -15,7 +15,7 @@ function setupProtectedDialog(props: Props, { emit }: { emit: (event: "update:mo
         get: () => props.modelValue,
         set: (value: boolean) => emit("update:modelValue", value),
     });
-    const trustedEditorsRoute = "#/v?/trusted-editors";
+    const trustedEditorsRoute = "#/trusted-editors";
     function cancel() {
         open.value = false;
         window.navigate(props.cancelRoute);
