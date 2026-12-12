@@ -159,7 +159,7 @@ function setup() {
             lens.value === "e"
                 ? new URLSearchParams(lensParams.value)
                 : new URLSearchParams(
-                    srcdoc.value ? { draft: srcdoc.value } : undefined,
+                    srcdoc.value !== null ? { draft: srcdoc.value } : undefined,
                 );
         return composeQuery(undefined,
             browserAddress("e", siteAddress.value, editParams)

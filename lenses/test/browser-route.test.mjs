@@ -7,6 +7,7 @@ test("legacy bookmarks redirect once and keep the selected document and its nest
     ["v?/mypage", "mypage"], ["e?/mypage", "edit?/mypage"], ["h?/mypage", "history?/mypage"],
     ["v?/mypage?/alice", "mypage?/alice"], ["h?version=a%2Fb/mypage?/alice", "history?version=a%2Fb/mypage?/alice"],
     ["e?draft=a%2Fb%3Fc/mypage", "edit?draft=a%2Fb%3Fc/mypage"],
+    ["e?draft=&siteMode=create/unpublished", "edit?draft=&siteMode=create/unpublished"],
     ["v?version=one/mypage", "view?version=one/mypage"],
     ["v?/edit?/example", "view?/edit?/example"], ["v?/v?/example", "view?/v?/example"],
     ["", "Social.Wiki"],
