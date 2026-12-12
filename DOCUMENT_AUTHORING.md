@@ -125,6 +125,7 @@ Objects can be at most 32Kb including channels/allowed/etc. This is plenty for m
   - `null` -> logged out (show "Log in" button calling `graffiti.login()`)
   - `{ actor }` -> logged in (show "Log out" calling `graffiti.logout(session)`)
 - Get session from `useGraffitiSession()` in Composition API or `this.$graffitiSession.value` in Options API.
+- The Social.Wiki browser provides account controls. Offer a login button at the point where someone wants to post or read private data. Standalone documents should also provide a way to log out.
 
 #### Object Schemas
 
@@ -276,12 +277,14 @@ useGraffitiDiscover(
 - If `session` omitted, will only return public objects (`allowed` omitted/undefined/null).
 - Only use `session` if you explicitly want to include private objects.
 - Component `<graffiti-discover :channels="[...]" :schema="{...}" v-slot="{ objects, error, isFirstPoll, poll }">`
+- Render the slot's `objects` directly. Discovery replaces the array as results change. When an event handler needs the current list, call `useGraffitiDiscover` once in `setup()` and read `objects.value` in the handler. Use the same ref for rendering.
 - Discovery automatically polls when first attached and when arguments change. Use `poll()` only for explicit refresh.
 - `isFirstPoll` stays true until the first successful poll after a change of arguments; use it as a loading signal.
 - If `error` is set, display it with "Retrying…" even while `isFirstPoll` is true; discover retries automatically until it clears.
 - For ongoing updates from other people (e.g. messaging), enable `autopoll` on at most ONE discovery; it is resource heavy. Local posts/deletes propagate reactively to `objects`; no `autopoll` necessary.
 - Discover calls are expensive. For per-item data (e.g. reactions), discover in batches. E.g. pass `() => posts.objects.value.map(post => post.url)` to a second `useGraffitiDiscover`; do not put a discovery in each repeated row.
-- Discover queries are cached when channels and schema are static, avoid routine changes to channels/schema arguments.
+- When several record types share channels and an audience, use one schema with `anyOf` and separate the results by type. Keep private and public reads separate.
+- Give each query stable channels, schema, and session so repeated reads can reuse the cache. A recent-activity view can require a numeric `value.time` with a `minimum` cutoff. Compute that cutoff once per time window so each render can reuse the same query.
 - Pass an array of channels even for one channel: `:channels="['my-channel']"`
 
 ##### useGraffitiGet
@@ -385,9 +388,12 @@ To make your document usable and secure under this model:
   - Do NOT use `window.location.href`. It is not available.
   - Actor/object/media URLs need no prefix. Use short custom prefixes such as `topic:` or `geolocation:`, not URLs (i.e. folksonomy, not the semantic web).
 - Always pass channels as an array, even for one channel.
+- Anyone who knows a channel can discover its public objects. For a private message, post to channels both participants can find after a reload (for example, their actor IDs), set `allowed: [recipientActor]`, and discover with the reader's session. The sender can also read the message. Give private attachments the same audience.
+- For separate groups, let participants create or join a group and derive its channels from a stable group ID. A shared channel would put every group's public records in one discovery.
 - Explain channel intent in comments.
 - Remember: you cannot truly prevent others from posting to your channels outside your UI.
   - Mitigate by filtering displayed objects (e.g., only owner-authored posts) + schema constraints.
+  - For role-specific actions such as accepting a join request, compare the action object's `actor` with the authorized account when reading it. A hidden button only affects your own interface.
   - Treat values like timestamps and locations as untrusted. `actor` and `url` are unforgeable. For decisions that require the person's direct approval, also require `value["confirm with guard"] === true`.
 
 ### Modifying and Deleting within Graffiti
@@ -480,8 +486,8 @@ Transclusion is including one Social.Wiki document within another.
 
 ### Design Process
 
-1. Describe the core user journey and the interface needed to support it.
-    - Use semantic interface elements when appropriate like calendars, maps, and canvases rather than exposing a generic data editor
+1. Walk through the task for each participant, including how they find and act on other people's contributions.
+    - Choose a primary view that fits the task, such as a calendar for schedules, a map for places, or a canvas for shared drawing.
 2. Define the entities, actions, and views needed to implement the interface.
 3. Define exactly which Graffiti object "types" you will use (e.g., Post, Like, Comment, Follow, etc.).
 4. For each object type, define:
@@ -550,6 +556,8 @@ Transclusion is including one Social.Wiki document within another.
 <!doctype html>
 <head>
   <meta charset="UTF-8" />
+  <title>Wave to Others!</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E%F0%9F%91%8B%3C/text%3E%3C/svg%3E" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
 
   <!-- Connect the site to Social.Wiki -->
@@ -672,7 +680,20 @@ Transclusion is including one Social.Wiki document within another.
 
 These are example objects to pass to `graffiti.post(object, session)`. Graffiti adds `actor` and `url`. The shapes and channels you use in your app are entirely up to you.
 
+People can already have profiles. Look in the person's actor channel for a profile they authored that describes that same actor. Use their handle when a profile is missing.
+
 ```js
+const profile = {
+  value: {
+    name: "Theia",
+    describes: session.actor,
+    "profile picture": mediaUrl,
+    pronouns: "she/her",
+    "confirm with guard": true,
+  },
+  channels: [session.actor]
+};
+
 const post = {
   value: {
     title: "My first post",
