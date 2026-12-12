@@ -66,8 +66,10 @@ export type ChildMethods = { update(id: number, value: PeripheralUpdate): void }
 export type PermissionDescription = { label: string };
 export type PermissionRequirement = PermissionDescription & {
   capability: string;
+  /** Wording after “Allow this site to” for a single action. */
+  action?: string;
   needsActivation?: boolean;
-  /** Irreversible operations require a fresh decision for every request. */
+  /** Ask every time and never offer to remember this choice. */
   singleUse?: boolean;
   /** A selected device can be used while the chooser's document grant is active. */
   reuseActive?: boolean;

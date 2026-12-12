@@ -17,6 +17,22 @@ function prompt() {
 afterEach(() => document.body.replaceChildren());
 
 describe("peripheral permission dismissal", () => {
+  it("uses the adapter's wording and hides Remember only for a one-time action", async () => {
+    const { ui, panel, button, controller, answer } = prompt();
+    button("Deny").click();
+    await answer;
+    const action = ui.ask(scope.source, [{ capability: "nfc-lock", label: "NFC tag locking",
+      action: "permanently make an NFC tag read-only", singleUse: true }], controller.signal);
+    expect(panel.querySelector("h2")!.textContent).toBe("Allow this site to permanently make an NFC tag read-only?");
+    expect(panel.querySelector("label")!.hidden).toBe(true);
+    button("Allow").click();
+    expect(await action).toEqual({ allow: true, remember: false });
+    const next = ui.ask(scope.source, [{ capability: "camera", label: "camera" }], controller.signal);
+    expect(panel.querySelector("label")!.hidden).toBe(false);
+    controller.abort();
+    await next;
+  });
+
   it("asks once for camera and microphone, then manages their decisions separately", async () => {
     const storage = new DOMStorage();
     const permissions = createPeripheralPermissions({ storage });

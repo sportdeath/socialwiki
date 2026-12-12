@@ -20,8 +20,9 @@ export function createNfcAdapter(Reader: (new () => NativeReader) | undefined = 
         throw new TypeError("Invalid NFC request.");
       }
       const permission = method === "scan" ? { capability: "nfc", label: "NFC tag reader" }
-        : method === "write" ? { capability: "nfc-write", label: "NFC tag writing" }
-        : { capability: "nfc-lock", label: "permanent NFC tag locking", singleUse: true };
+        : method === "write" ? { capability: "nfc-write", label: "NFC tag writing", action: "write to an NFC tag" }
+        : { capability: "nfc-lock", label: "permanent NFC tag locking",
+          action: "permanently make an NFC tag read-only", singleUse: true };
       return { permissions: [{ ...permission, needsActivation: true }], start(update) {
         const reader = new Reader();
         const controller = new AbortController();
