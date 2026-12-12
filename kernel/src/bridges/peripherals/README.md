@@ -8,7 +8,9 @@ cancellation. A request-scoped `send` call carries adapter controls back to the
 host through the same ancestor chain; sibling frames cannot address one another's
 requests. Requests and open-document registrations use the same open/close
 subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
-media (camera, microphone, screen sharing and speakers), screen wake locks, Serial, USB, HID, local files and notifications. Add future adapters to the registry in `adapters/index.ts` without
+media (camera, microphone, screen sharing and speakers), screen wake locks,
+Serial, USB, HID, Bluetooth, MIDI, NFC, gamepads, sensors, vibration, local
+files and notifications. Add future adapters to the registry in `adapters/index.ts` without
 duplicating transport, scope composition, permission UI, or lifecycle cleanup.
 
 - `parent.ts` assigns the containing transclusion's scope with the same
@@ -71,7 +73,8 @@ window` checks work in Firefox/Safari. `getSupportedConstraints()` uses the host
 snapshot and returns a fresh dictionary.
 
 `navigator.permissions.query({ name })` supports geolocation, camera,
-microphone, and notifications, with a PermissionStatus-shaped EventTarget, `state`, `onchange`, and
+microphone, notifications, screen wake locks, Bluetooth, MIDI, NFC scanning
+and sensor permissions, with a PermissionStatus-shaped EventTarget, `state`, `onchange`, and
 `change` listeners. Queries do not prompt. They combine the calling document's
 site grant with the native browser grant; a pending site request is not a grant.
 On engines that cannot query a particular native permission, only the site state
@@ -284,6 +287,79 @@ USB devices expose configurations, interfaces, and transfer methods. HID
 devices accept output and feature reports and emit input reports.
 `forget()` clears the wiki scope's selection. Revocation and frame teardown
 release open devices and cancel active serial streams.
+
+### Bluetooth Low Energy
+
+Start [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth)
+from a click. The device chooser and permission scope are shared with the other
+hardware adapters. Each document scope sees only devices it has selected in
+this tab. The host filters GATT services against that scope's requested UUIDs,
+even if the browser previously granted this origin more services.
+
+```js
+const device = await navigator.bluetooth.requestDevice({
+  filters: [{ services: ["battery_service"] }],
+});
+const server = await device.gatt.connect();
+try {
+  const battery = await server.getPrimaryService("battery_service");
+  const level = await battery.getCharacteristic("battery_level");
+  console.log((await level.readValue()).getUint8(0));
+} finally {
+  server.disconnect();
+}
+```
+
+The adapter supports primary services, characteristics, descriptors, reads,
+writes, notifications and disconnect events. Reacquire attributes after
+reconnecting. `getDevices()` and `getAvailability()` depend on browser support.
+Advertisement scanning and Bluetooth Classic are outside this adapter.
+
+### MIDI
+
+Use [Web MIDI](https://www.w3.org/TR/webmidi/) through
+`navigator.requestMIDIAccess()`. Access covers the ports the browser exposes
+to that session. `{ sysex: true }` requires an additional System Exclusive
+grant. Adding a `midimessage` listener opens the input. Access and port objects
+deliver `statechange` events. Use `output.send(bytes, timestamp)` for scheduled
+messages. Timestamps are translated between the frame and host clocks, but
+messages still have to cross the bridge before the scheduled time. Synchronous
+`send()` cannot report a later host error. Teardown clears pending output when
+the host supports `clear()` and closes the ports used by the session.
+
+### NFC
+
+The [Web NFC](https://developer.chrome.com/docs/capabilities/nfc) adapter
+uses NDEF tags. Start `scan({ signal })` or `write(message, { signal })` from
+a click. Abort the signal to cancel the operation. Reading events carry the
+serial number and records, including nested records via `toRecords()`.
+Scanning and writing use separate permissions. Where available,
+`makeReadOnly()` permanently locks a tag. The host asks every time and
+never saves approval for this operation.
+
+### Gamepads, vibration and sensors
+
+The first `navigator.getGamepads()` starts authorization and returns an
+empty list. Subsequent calls return the latest [gamepad](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API)
+snapshots. Register connection listeners and make that first call to begin
+receiving events. The host samples visible pages while controllers are present.
+Use `vibrationActuator.playEffect()` and `reset()` where available.
+
+Device vibration has a separate grant. A `true` return from
+`navigator.vibrate()` means the request was queued. Permission and hardware
+results arrive asynchronously. Passing zero stops this document's pattern.
+
+The [Generic Sensor API](https://developer.mozilla.org/en-US/docs/Web/API/Sensor_APIs)
+adapter exposes supported accelerometer, linear acceleration, gravity,
+gyroscope, magnetometer, ambient light and absolute or relative orientation
+constructors. Call `start()` and listen for `activate`, `reading` and `error`.
+Orientation requires access to each underlying sensor. Stopping or revoking
+access clears cached readings. The bridge does not synthesize legacy
+`devicemotion` or `deviceorientation` events.
+
+All of these APIs depend on native browser support and device availability.
+The objects in the calling frame are local facades. Rely on their methods and
+events rather than native class identity.
 
 The [manual media fixture](../../../test/browser/audio/README.md) exercises both
 paths through nested sandboxed frames using the real kernel and browser APIs.

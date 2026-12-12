@@ -27,6 +27,15 @@ export type PeripheralFeatures = {
   serial?: boolean;
   usb?: boolean;
   hid?: boolean;
+  bluetooth?: boolean;
+  bluetoothList?: boolean;
+  bluetoothAvailability?: boolean;
+  midi?: boolean;
+  nfc?: boolean;
+  nfcLock?: boolean;
+  gamepad?: boolean;
+  vibration?: boolean;
+  sensors?: string[];
   enumerateDevices?: boolean;
   filePickers?: string[];
   notifications?: { properties: string[]; maxActions?: number };
@@ -55,6 +64,8 @@ export type PermissionDescription = { label: string };
 export type PermissionRequirement = PermissionDescription & {
   capability: string;
   needsActivation?: boolean;
+  /** Irreversible operations require a fresh decision for every request. */
+  singleUse?: boolean;
   /** A selected device can be used while the chooser's document grant is active. */
   reuseActive?: boolean;
 };

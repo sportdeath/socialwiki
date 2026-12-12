@@ -18,6 +18,7 @@ function configuration(value: object) {
   })) };
 }
 export function describeDevice(kind: HardwareKind, device: EventTarget): DeviceState {
+  if (kind === "bluetooth") return fields(device, ["name"]);
   if (kind === "serial") return { info: Reflect.get(device, "getInfo").call(device), connected: Reflect.get(device, "connected") };
   if (kind === "hid") return fields(device, ["opened", "vendorId", "productId", "productName", "collections"]);
   const current = Reflect.get(device, "configuration");

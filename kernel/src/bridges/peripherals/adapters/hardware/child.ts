@@ -1,15 +1,8 @@
 import type { PeripheralSession, PeripheralsService } from "../../shared";
 import { mediaException } from "../media/shared";
+import { eventAttribute, expose } from "../events";
+import { installGatt } from "./bluetooth-child";
 import { deviceMethods, listMethod, pickMethod, type DeviceDescription, type DeviceUpdate, type HardwareKind } from "./shared";
-
-function eventAttribute(target: EventTarget, name: string) {
-  let listener: EventListener | null = null;
-  Object.defineProperty(target, "on" + name, { get: () => listener, set(value) {
-    if (listener) target.removeEventListener(name, listener);
-    listener = typeof value === "function" ? value : null;
-    if (listener) target.addEventListener(name, listener);
-  } });
-}
 
 export function createHardwareManager(kind: HardwareKind, service: PeripheralsService) {
   const manager = new EventTarget();
@@ -17,19 +10,23 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
   const sessions = new Set<() => void>();
   const pick = pickMethod(kind);
   window.addEventListener("pagehide", () => { for (const end of sessions) end(); }, { once: true });
-  for (const name of ["connect", "disconnect"]) eventAttribute(manager, name);
+  if (kind !== "bluetooth") {
+    for (const name of ["connect", "disconnect"]) eventAttribute(manager, name);
+  }
 
   function request(method: string, args: unknown[]) {
     return new Promise<EventTarget | EventTarget[]>((resolve, reject) => {
       let seq = 0;
       const owned = new Set<string>();
       const states = new Map<string, Record<string, unknown>>();
+      const servers = new Map<string, ReturnType<typeof installGatt>>();
       const pending = new Map<number, { resolve: (reply: Extract<DeviceUpdate, {type:"result"}>) => void; reject: (error: Error) => void }>();
       let session: PeripheralSession;
       function end(error: Error = new DOMException("Device access ended.", "AbortError")) {
         for (const p of pending.values()) p.reject(error);
         pending.clear();
         for (const id of owned) {
+          servers.get(id)?.disconnect();
           known.delete(id);
           const state = states.get(id)!;
           if ("opened" in state) state.opened = false;
@@ -54,21 +51,27 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
           for (const name of ["connect", "disconnect"]) eventAttribute(target, name);
         }
         if (kind === "hid") eventAttribute(target, "inputreport");
-        for (const method of deviceMethods[kind]) {
-          Object.defineProperty(target, method, { value: async (...args: unknown[]) => {
-            if (!owned.has(id) || !sessions.has(end)) throw new DOMException("Device access ended.", "InvalidStateError");
-            const number = ++seq;
-            const response = new Promise<Extract<DeviceUpdate, {type:"result"}>>((resolve, reject) => {
-              pending.set(number, { resolve, reject });
-              void session.send!({ seq: number, id, method, args }).catch(error => { pending.delete(number); reject(error); });
-            });
-            const reply = await response;
-            Object.assign(properties, reply.state);
-            if (kind === "serial" && method === "open") { properties.readable = reply.readable; properties.writable = reply.writable; }
-            if (kind === "serial" && (method === "close" || method === "forget")) properties.readable = properties.writable = null;
-            if (method === "forget") { known.delete(id); owned.delete(id); if (!owned.size) end(); }
-            return reply.value;
-          } });
+        async function call(method: string, ...args: unknown[]) {
+          if (!owned.has(id) || !sessions.has(end)) throw new DOMException("Device access ended.", "InvalidStateError");
+          const number = ++seq;
+          const response = new Promise<Extract<DeviceUpdate, {type:"result"}>>((resolve, reject) => {
+            pending.set(number, { resolve, reject });
+            void session.send!({ seq: number, id, method, args }).catch(error => { pending.delete(number); reject(error); });
+          });
+          const reply = await response;
+          Object.assign(properties, reply.state);
+          if (kind === "serial" && method === "open") { properties.readable = reply.readable; properties.writable = reply.writable; }
+          if (kind === "serial" && (method === "close" || method === "forget")) properties.readable = properties.writable = null;
+          if (method === "forget") {
+            servers.get(id)?.disconnect();
+            known.delete(id); owned.delete(id);
+            if (!owned.size) end();
+          }
+          return reply.value;
+        }
+        if (kind === "bluetooth") servers.set(id, installGatt(target, id, call));
+        for (const method of kind === "bluetooth" ? ["forget"] : deviceMethods[kind]) {
+          Object.defineProperty(target, method, { value: (...args: unknown[]) => call(method, ...args) });
         }
         owned.add(id); known.set(id, target);
         return target;
@@ -89,6 +92,10 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
         } else if (value.type === "inputreport") {
           const target = known.get(value.id);
           target?.dispatchEvent(Object.assign(new Event("inputreport"), { device: target, reportId: value.reportId, data: value.data }));
+        } else if (value.type === "gattserverdisconnected") {
+          servers.get(value.id)?.disconnect();
+        } else if (value.type === "characteristicvaluechanged") {
+          servers.get(value.id)?.changed(value.handle, value.value);
         } else if (owned.has(value.device.id)) {
           const target = known.get(value.device.id)!;
           Object.assign(states.get(value.device.id)!, value.device.state);
@@ -99,7 +106,17 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
       });
     });
   }
-  Object.defineProperty(manager, listMethod(kind), { value: () => request(listMethod(kind), []) });
+  if (kind !== "bluetooth" || service.features.bluetoothList) {
+    Object.defineProperty(manager, listMethod(kind), { value: () => request(listMethod(kind), []) });
+  }
+  if (kind === "bluetooth" && service.features.bluetoothAvailability) {
+    Object.defineProperty(manager, "getAvailability", { value: () => new Promise((resolve, reject) => {
+      service.start({ source: [], capability: kind, method: "getAvailability", args: [] }, event => {
+        if (event.type === "data") resolve(event.value);
+        if (event.type === "error") reject(mediaException(event));
+      });
+    }) });
+  }
   Object.defineProperty(manager, pick, { value: async (options = {}) => {
     if (navigator.userActivation?.isActive === false) throw new DOMException("Choose a device from a click.", "SecurityError");
     return request(pick, [options]);
@@ -109,8 +126,5 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
 
 export function installHardwareManager(kind: HardwareKind, service: PeripheralsService) {
   if (!service.features[kind]) return;
-  const descriptor = Object.getOwnPropertyDescriptor(navigator, kind);
-  if (!descriptor || descriptor.configurable) {
-    Object.defineProperty(navigator, kind, { configurable: true, value: createHardwareManager(kind, service) });
-  }
+  expose(navigator, kind, createHardwareManager(kind, service));
 }

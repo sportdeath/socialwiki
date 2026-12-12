@@ -1,0 +1,104 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createGamepadAdapter, gamepadReader } from "../src/bridges/peripherals/adapters/gamepads";
+import { createSensorAdapter, sensorClass } from "../src/bridges/peripherals/adapters/sensors";
+import { createVibrationAdapter, vibrationControl } from "../src/bridges/peripherals/adapters/vibration";
+import { createPeripheralsHost } from "../src/bridges/peripherals/host";
+import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
+import type { HostAdapter } from "../src/bridges/peripherals/shared";
+
+afterEach(() => window.dispatchEvent(new Event("pagehide")));
+
+function setup(name: string, adapter: HostAdapter) {
+  const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: true }));
+  const permissions = createPeripheralPermissions({ storage: null, ask });
+  const service = createPeripheralsHost(new Map([[name, adapter]]), permissions);
+  return { ask, service, revoke: (capability = name) => permissions.revoke({ source: [], capability }) };
+}
+
+it("asks for all underlying sensors and clears readings when a single grant is revoked", async () => {
+  let hardware: Orientation;
+  class Orientation extends EventTarget {
+    quaternion = [1, 0, 0, 0];
+    timestamp = 12;
+    constructor(public options: object) { super(); hardware = this; }
+    populateMatrix(target: Float64Array) { target[0] = 42; }
+    start() { this.dispatchEvent(new Event("activate")); this.dispatchEvent(new Event("reading")); }
+    stop = vi.fn();
+  }
+  const { service, ask, revoke } = setup("sensor", createSensorAdapter({ AbsoluteOrientationSensor: Orientation }));
+  expect(service.features.sensors).toEqual(["AbsoluteOrientationSensor"]);
+  const Sensor = sensorClass("AbsoluteOrientationSensor", service);
+  const sensor = new Sensor({ frequency: 10 });
+  const error = vi.fn();
+  sensor.addEventListener("error", error);
+  const read = new Promise(resolve => sensor.addEventListener("reading", resolve));
+  sensor.start();
+  await read;
+  expect(ask.mock.calls[0][1].map(p => p.capability)).toEqual(["accelerometer", "gyroscope", "magnetometer"]);
+  expect(hardware!.options).toMatchObject({ frequency: 10 });
+  expect(sensor).toMatchObject({ activated: true, hasReading: true, timestamp: 12, quaternion: [1, 0, 0, 0] });
+  const matrix = new Float32Array(16);
+  Reflect.get(sensor, "populateMatrix")(matrix);
+  expect(matrix[0]).toBe(42);
+  revoke("gyroscope");
+  expect(hardware!.stop).toHaveBeenCalledOnce();
+  expect(error.mock.calls[0][0].error.name).toBe("NotAllowedError");
+  expect(sensor).toMatchObject({ activated: false, hasReading: false, timestamp: null, quaternion: null });
+});
+
+it("never creates sensors after a denied request and rejects unrelated constructors", async () => {
+  const Gyroscope = vi.fn();
+  const host = createSensorAdapter({ Gyroscope });
+  expect(() => host.prepare("constructor", [{}])).toThrow();
+  const { service, ask } = setup("sensor", host);
+  ask.mockResolvedValue({ allow: false, remember: false });
+  const Sensor = sensorClass("Gyroscope", service);
+  const sensor = new Sensor();
+  const error = new Promise(resolve => sensor.addEventListener("error", resolve));
+  sensor.start();
+  await error;
+  expect(Gyroscope).not.toHaveBeenCalled();
+});
+
+it("polls scoped gamepads synchronously, forwards rumble and releases active motors", async () => {
+  const motor = { playEffect: vi.fn(async () => new Promise(() => {})), reset: vi.fn(async () => "complete") };
+  const device = { id: "Gamepad", index: 0, connected: true, timestamp: 1, mapping: "standard",
+    buttons: [{ pressed: true, touched: true, value: 1 }], axes: [0.5], vibrationActuator: motor };
+  const read = vi.fn(() => [device as unknown as Gamepad, null]);
+  const { service, revoke } = setup("gamepad", createGamepadAdapter(read));
+  const poll = gamepadReader(service);
+  const connected = new Promise(resolve => window.addEventListener("gamepadconnected", resolve, { once: true }));
+  const disconnected = vi.fn();
+  window.addEventListener("gamepaddisconnected", disconnected, { once: true });
+  expect(poll()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+  await connected;
+  const first = poll()[0] as Gamepad;
+  expect(first.buttons[0].pressed).toBe(true);
+  expect(poll()[1]).toBe(null);
+  device.axes[0] = 0.75;
+  device.timestamp++;
+  await vi.waitFor(() => expect(first.axes[0]).toBe(0.75));
+  void first.vibrationActuator.playEffect("dual-rumble", { duration: 100 });
+  expect(motor.playEffect).toHaveBeenCalledWith("dual-rumble", { duration: 100 });
+  revoke();
+  expect(motor.reset).toHaveBeenCalledOnce();
+  expect(poll()).toEqual([]);
+  expect(disconnected).toHaveBeenCalledOnce();
+  expect(first.connected).toBe(false);
+});
+
+it("cancelling a vibration cannot stop a different frame's newer pattern", async () => {
+  const vibrate = vi.fn(() => true);
+  const { service } = setup("vibration", createVibrationAdapter(vibrate));
+  const one = vibrationControl(service);
+  const two = vibrationControl(service);
+  one(5000);
+  await vi.waitFor(() => expect(vibrate).toHaveBeenCalledWith([5000]));
+  two([3000, 20, 3000]);
+  await vi.waitFor(() => expect(vibrate).toHaveBeenCalledWith([3000, 20, 3000]));
+  one(0);
+  expect(vibrate).toHaveBeenCalledTimes(2);
+  two(0);
+  expect(vibrate).toHaveBeenLastCalledWith(0);
+});

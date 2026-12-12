@@ -27,6 +27,63 @@ function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T
 
 afterEach(() => window.dispatchEvent(new Event("pagehide")));
 
+it("keeps GATT services scoped, delivers notifications and invalidates handles on disconnect", async () => {
+  const data = new DataView(Uint8Array.of(90).buffer);
+  const descriptor = { uuid: "label", readValue: async () => data };
+  const characteristic = Object.assign(new EventTarget(), {
+    uuid: "level", value: data, properties: { read: true, notify: true },
+    readValue: async () => data, writeValueWithResponse: vi.fn(async () => {}),
+    getDescriptor: async () => descriptor, startNotifications: async () => {},
+  });
+  const battery = { uuid: "battery", isPrimary: true, getCharacteristic: async () => characteristic };
+  const gatt = {
+    connected: false,
+    async connect() { this.connected = true; return this; },
+    disconnect() { this.connected = false; },
+    getPrimaryServices: async () => [battery, { uuid: "other" }],
+    getPrimaryService: vi.fn(async (_uuid: string) => battery),
+  };
+  const device = Object.assign(new EventTarget(), { name: "Meter", gatt });
+  const { scope, permissions } = setup("bluetooth", device);
+  const meter = scope("meter"), sibling = scope("other");
+  const selected = await meter.requestDevice({ filters: [{ services: ["battery"] }] });
+  expect(await meter.getDevices()).toEqual([selected]);
+  expect(await sibling.getDevices()).toEqual([]);
+  const server = await selected.gatt.connect();
+  expect(server.connected).toBe(true);
+  expect((await server.getPrimaryServices()).map(item => item.uuid)).toEqual(["battery"]);
+  await expect(server.getPrimaryService("other")).rejects.toMatchObject({ name: "SecurityError" });
+  expect(gatt.getPrimaryService).not.toHaveBeenCalled();
+  const service = await server.getPrimaryService("battery");
+  const level = await service.getCharacteristic();
+  expect(level.properties.read).toBe(true);
+  expect(await level.readValue()).toEqual(data);
+  expect(await (await level.getDescriptor()).readValue()).toEqual(data);
+  await level.writeValueWithResponse();
+  expect(characteristic.writeValueWithResponse).toHaveBeenCalledOnce();
+  const changed = vi.fn();
+  level.addEventListener("characteristicvaluechanged", changed);
+  await level.startNotifications();
+  characteristic.dispatchEvent(new Event("characteristicvaluechanged"));
+  expect(changed).toHaveBeenCalledOnce();
+  const other = await sibling.requestDevice({ acceptAllDevices: true, optionalServices: ["other"] });
+  await expect(other.gatt.connect()).rejects.toMatchObject({ name: "InvalidStateError" });
+  const disconnected = vi.fn();
+  selected.addEventListener("gattserverdisconnected", disconnected);
+  device.dispatchEvent(new Event("gattserverdisconnected"));
+  expect(disconnected).toHaveBeenCalledOnce();
+  expect(server.connected).toBe(false);
+  await server.connect();
+  await expect(level.readValue()).rejects.toMatchObject({ name: "InvalidStateError" });
+  permissions.revoke({ source: [{ id: "meter", name: "meter" }], capability: "bluetooth" });
+  expect(gatt.connected).toBe(false);
+  characteristic.dispatchEvent(new Event("characteristicvaluechanged"));
+  expect(changed).toHaveBeenCalledOnce();
+  const fresh = await meter.requestDevice({ acceptAllDevices: true, optionalServices: ["other"] });
+  await fresh.gatt.connect();
+  await expect(fresh.gatt.getPrimaryService("battery")).rejects.toMatchObject({ name: "SecurityError" });
+});
+
 it("keeps USB choices scoped and returns transfer data and packet descriptors", async () => {
   const data = new DataView(Uint8Array.of(0x24).buffer);
   const usb = Object.assign(new EventTarget(), {
