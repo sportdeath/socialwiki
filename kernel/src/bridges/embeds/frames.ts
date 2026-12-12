@@ -37,6 +37,16 @@ export function prepareEmbed(frame: HTMLIFrameElement, origin: string) {
     referrerPolicy: frame.getAttribute("referrerpolicy")?.toLowerCase() ?? "", loading: frame.getAttribute("loading")?.toLowerCase() ?? "" };
 }
 
+function scanFrames(node: ParentNode, visit: (frame: HTMLIFrameElement) => void) {
+  if (node instanceof HTMLIFrameElement) visit(node);
+  for (const frame of node.querySelectorAll<HTMLIFrameElement>("iframe[src]")) visit(frame);
+}
+
+// The browser can start a provider request before the child's observer runs.
+export function prepareEmbeds(document: Document, origin: string) {
+  scanFrames(document, frame => prepareEmbed(frame, origin));
+}
+
 /** Watch both parser-created frames and frames added or retargeted by scripts. */
 export function observeFrames(visit: (frame: HTMLIFrameElement) => void, onChange: () => void) {
   // Apps should see one load, when the provider is ready to receive messages.
@@ -45,19 +55,15 @@ export function observeFrames(visit: (frame: HTMLIFrameElement) => void, onChang
       event.stopImmediatePropagation();
     }
   }, true);
-  function scan(node: ParentNode) {
-    if (node instanceof HTMLIFrameElement) visit(node);
-    for (const frame of node.querySelectorAll<HTMLIFrameElement>("iframe[src]")) visit(frame);
-  }
   const observer = new MutationObserver(records => {
     for (const record of records) {
       if (record.type === "attributes" && record.target instanceof HTMLIFrameElement) visit(record.target);
-      for (const node of record.addedNodes) if (node instanceof Element) scan(node);
+      for (const node of record.addedNodes) if (node instanceof Element) scanFrames(node, visit);
     }
     onChange();
   });
   observer.observe(document, { subtree: true, childList: true, attributes: true });
-  scan(document);
+  scanFrames(document, visit);
 }
 
 function finiteRect(rect: Rect) {

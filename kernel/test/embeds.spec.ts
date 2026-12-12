@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url":"https://wiki.test/","settings":{"navigation":{"disableChildFrameNavigation":true}}}
 import { afterEach, expect, it, vi } from "vitest";
-import { externalUrl, isLayerList, prepareEmbed, type Layer } from "../src/bridges/embeds/frames";
+import { externalUrl, isLayerList, prepareEmbed, prepareEmbeds, type Layer } from "../src/bridges/embeds/frames";
 import { createEmbedHost } from "../src/bridges/embeds/host";
 import { intersect, subtract, type Layout } from "../src/bridges/embeds/layout";
 import { installPlayerWindows } from "../src/bridges/embeds/messages";
@@ -29,6 +29,16 @@ function setup() {
 }
 
 afterEach(() => document.body.replaceChildren());
+
+it("prepares external frames before navigation and leaves host URLs alone", () => {
+  const page = new DOMParser().parseFromString(
+    `<iframe src="${src}"></iframe><iframe src="https://wiki.test/local"></iframe>`, "text/html",
+  );
+  prepareEmbeds(page, location.origin);
+  const [external, local] = page.querySelectorAll("iframe");
+  expect(external.hasAttribute("srcdoc")).toBe(true);
+  expect(local.hasAttribute("srcdoc")).toBe(false);
+});
 
 it("only redirects external web frames that can have a real origin", () => {
   const el = frame();

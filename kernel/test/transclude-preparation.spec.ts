@@ -80,7 +80,10 @@ it("still mounts immediately when bridge preparation is synchronous", () => {
   vi.stubGlobal("origin", "null");
   const host = document.createElement("div") as unknown as NavigableTransclude;
   const install = Object.assign(vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} })), {
-    prepareFrame(iframe: HTMLIFrameElement) { iframe.name = "prepared"; },
+    prepareFrame(iframe: HTMLIFrameElement, _host: HTMLElement, runtimeDocument?: Document) {
+      expect(runtimeDocument).toBeUndefined();
+      iframe.name = "prepared";
+    },
   });
   const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
   frame.render({ srcdoc: "Synchronous", query: "" });
@@ -137,7 +140,10 @@ it("shares source after bridge preparation and reuses the original document for 
   const attach = vi.spyOn(host, "attachShadow");
   const setQuery = vi.fn();
   const install = Object.assign(vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery })), {
-    prepareFrame(iframe: HTMLIFrameElement) { iframe.name = "prepared"; },
+    prepareFrame(iframe: HTMLIFrameElement, _host: HTMLElement, runtimeDocument?: Document) {
+      iframe.name = "prepared";
+      runtimeDocument!.body.setAttribute("data-prepared", "");
+    },
   });
   const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
   const srcdoc = '<script src="https://social.wiki/init.js"></script><p>Unchanged</p>';
@@ -145,6 +151,7 @@ it("shares source after bridge preparation and reuses the original document for 
   await Promise.resolve();
   const iframe = (attach.mock.results[0].value as ShadowRoot).querySelectorAll("iframe")[1];
   expect(iframe.name).toBe("prepared");
+  expect(iframe.srcdoc).toContain("data-prepared");
   expect(iframe.srcdoc).not.toContain("data-kernel-url");
   expect(iframe.srcdoc).not.toContain('src="https://social.wiki/init.js"');
   expect(iframe.srcdoc).toContain("window.kernel = true;");
