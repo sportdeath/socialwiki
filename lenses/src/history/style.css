@@ -179,3 +179,11 @@
     margin: 0;
     padding: 0.15rem 0 0;
 }
+
+.version-diff { margin-top: 0.5rem; cursor: auto; min-width: 0; }
+.version-diff summary { cursor: pointer; }
+.version-diff label { display: block; margin-top: 0.5rem; }
+.version-diff select { max-width: 100%; }
+.version-diff pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.version-diff del { color: var(--warning-color); }
+.version-diff ins { color: var(--link-color); }

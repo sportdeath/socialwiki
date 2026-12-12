@@ -1,0 +1,19 @@
+<template id="version-diff-template">
+    <details class="version-diff" @toggle="open = $event.currentTarget.open">
+        <summary>Compare source</summary>
+        <label>
+            Changes from this version to
+            <select v-model="targetUrl">
+                <option value="">Latest version</option>
+                <option v-for="other in versions" :key="other.url" :value="other.url">
+                    {{ new Date(other.value.time).toLocaleString() }} · {{ other.value.changes || 'No summary provided' }}
+                </option>
+            </select>
+        </label>
+        <p v-if="status" role="status">{{ status }}</p>
+        <template v-else-if="parts.length">
+            <p><del>Removed</del> · <ins>Added</ins></p>
+            <pre><code><component v-for="(part, i) in parts" :key="i" :is="part.tag">{{ part.text }}</component></code></pre>
+        </template>
+    </details>
+</template>
