@@ -680,7 +680,7 @@ Transclusion is including one Social.Wiki document within another.
 
 These are example objects to pass to `graffiti.post(object, session)`. Graffiti adds `actor` and `url`. The shapes and channels you use in your app are entirely up to you.
 
-Look for an existing profile in the person's actor channel. Check that both `object.actor` and `object.value.describes` match that actor. Fall back to their handle.
+Look for a profile in the person's actor channel. Require `object.value["confirm with guard"] === true` and check that both `object.actor` and `object.value.describes` match that actor. If no profile qualifies, show their handle.
 
 ```js
 const profile = {
