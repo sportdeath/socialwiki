@@ -6,7 +6,11 @@ import { createWakeLockAdapter } from "./wake-lock/host";
 import { installWakeLockAdapter } from "./wake-lock/child";
 
 import { createMediaAdapter } from "./media/host";
+import { createOutputAdapter } from "./media/output-host";
 import { installMediaAdapter } from "./media/child";
+import { createHardwareAdapter } from "./hardware/host";
+import { installHardwareManager } from "./hardware/child";
+import { hardwareKinds } from "./hardware/shared";
 
 import { createFileSystemAdapter } from "./filesystem/host";
 import { installFileSystemAdapter } from "./filesystem/child";
@@ -23,6 +27,8 @@ export function createHostAdapters(): ReadonlyMap<string, HostAdapter> {
     ["screen-wake-lock", createWakeLockAdapter()],
     ["permissions", createPermissionsAdapter()],
     ["media", createMediaAdapter()],
+    ["audio-output", createOutputAdapter()],
+    ...hardwareKinds.map(kind => [kind, createHardwareAdapter(kind)] as const),
     ["file-system", createFileSystemAdapter()],
     ["notifications", createNotificationsAdapter()],
   ]);
@@ -33,6 +39,7 @@ export function installPeripheralAdapters(service: PeripheralsService) {
   if (service.features.geolocation) installGeolocationAdapter(service);
   if (service.features.screenWakeLock) installWakeLockAdapter(service);
   installMediaAdapter(service);
+  for (const kind of hardwareKinds) installHardwareManager(kind, service);
   installFileSystemAdapter(service);
   installNotificationsAdapter(service);
 }

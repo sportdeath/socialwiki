@@ -18,10 +18,10 @@ export function watchMediaDevices(native: MediaDevices, context: AdapterContext,
       const redacted = new Set<MediaDeviceKind>();
       const values: Device[] = [];
       for (const device of devices) {
-        const capability = device.kind === "videoinput" ? "camera" : "microphone";
+        const capability = device.kind === "videoinput" ? "camera" : device.kind === "audiooutput" ? "speaker-selection" : "microphone";
         const state = context.permissions.state({ source: context.source, capability });
         if (state === "denied") continue;
-        if (state !== "granted") {
+        if (state !== "granted" || device.kind === "audiooutput") {
           // The trusted origin may know labels/IDs from another document's grant.
           // Expose only an anonymous default per kind until this document is allowed.
           if (!redacted.has(device.kind)) values.push({ kind: device.kind, label: "", deviceId: "", groupId: "" });

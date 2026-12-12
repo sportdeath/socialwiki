@@ -57,6 +57,9 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
   - Camera and microphone via `navigator.mediaDevices.getUserMedia()`
+  - Screen sharing via `navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })` from a click. The selected surface may have no audio track.
+  - Speaker selection via `navigator.mediaDevices.selectAudioOutput()` from a click, then `await mediaElement.setSinkId(device.deviceId)` on an audio or video element.
+  - Serial, USB and HID devices via `navigator.serial.requestPort()`, `navigator.usb.requestDevice()` and `navigator.hid.requestDevice()` from a click. Pass the device filters the native API requires and close the device when finished.
   - Device location via `navigator.geolocation`
   - Clipboard via `navigator.clipboard`
   - Native sharing via `navigator.share`
@@ -68,7 +71,7 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
 - Do NOT use `window.location`, `window.origin`, or `window.open`
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
-- Do NOT use screen capture, audio output selection, Web Serial, WebUSB, Web Bluetooth, WebHID, Web MIDI, or Web NFC. Do not assume other device APIs work.
+- Feature-detect device APIs. Web Bluetooth, MIDI and NFC are unavailable.
 - External `fetch()` requests need the server to allow cross-origin requests; the document sends `Origin: null`.
 - Some external iframe embeds may not work, such as YouTube embeds. Test before relying on them or link instead.
 

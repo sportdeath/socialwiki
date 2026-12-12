@@ -2,22 +2,25 @@ import type { HostAdapter } from "../../shared";
 import { watchMediaDevices } from "./devices";
 import { createAudioEndpoint } from "./audio";
 import { createVideoSender } from "./video";
-import { normalizeConstraints, serializeMediaError, trackInfo,
+import { displayConstraints, normalizeConstraints, serializeMediaError, trackInfo,
   type MediaCommand, type MediaEvent } from "./shared";
 
 export function createMediaAdapter(native: MediaDevices | undefined = navigator.mediaDevices): HostAdapter {
   return {
     features: { ...(typeof native?.getUserMedia === "function" ? { media: native.getSupportedConstraints?.() ?? {} } : {}),
-      enumerateDevices: !!native?.enumerateDevices },
+      displayCapture: typeof native?.getDisplayMedia === "function", enumerateDevices: !!native?.enumerateDevices },
     prepare(method, args, context) {
       if (method === "enumerateDevices" || method === "watchDevices") {
         if (args.length || !context || !native?.enumerateDevices) throw new TypeError("Device enumeration unavailable.");
         return { permissions: [], start: (update) => watchMediaDevices(native, context, method === "watchDevices", update) };
       }
-      if (method !== "getUserMedia" || args.length !== 1) throw new TypeError("Unknown media operation.");
-      const constraints = normalizeConstraints(args[0] as MediaStreamConstraints);
+      const display = method === "getDisplayMedia";
+      if ((!display && method !== "getUserMedia") || args.length !== 1) throw new TypeError("Unknown media operation.");
+      const constraints = display ? displayConstraints(args[0] as DisplayMediaStreamOptions)
+        : normalizeConstraints(args[0] as MediaStreamConstraints);
       return {
-        permissions: (["video", "audio"] as const).filter((kind) => constraints[kind]).map((kind) => ({
+        permissions: display ? [{ capability: "display-capture", label: "screen sharing", needsActivation: true }]
+          : (["video", "audio"] as const).filter((kind) => constraints[kind]).map((kind) => ({
           capability: kind === "audio" ? "microphone" : "camera",
           label: kind === "audio" ? "microphone" : "camera",
         })),
@@ -58,9 +61,13 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
           void (async () => {
             if (!native) throw new DOMException("Media capture is unavailable in this host.", "NotSupportedError");
             // Native permission prompts cannot be cancelled. Dispose a late result immediately.
-            const captured = await native.getUserMedia(constraints);
+            const captured = display ? await native.getDisplayMedia(constraints) : await native.getUserMedia(constraints);
             if (stopped) { captured.getTracks().forEach((track) => track.stop()); return; }
             stream = captured;
+            if (display) {
+              if (!stream.getVideoTracks().length) throw new DOMException("No screen was selected.", "NotReadableError");
+              emit({ type: "captureTracks", kinds: stream.getAudioTracks().length ? ["video", "audio"] : ["video"] });
+            }
             for (const track of stream.getTracks()) {
               track.addEventListener("ended", () => ended(track), { once: true });
               const state = () => emit({ type: "trackState", track: trackInfo(track) });
@@ -72,11 +79,11 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
               video = createVideoSender(track, fail);
               emit({ type: "video", port: video.port, track: trackInfo(track) });
             }
-            if (constraints.audio) {
+            if (constraints.audio && stream.getAudioTracks().length) {
               const track = stream.getAudioTracks()[0];
               audio = createAudioEndpoint(fail);
               audioTimer = setTimeout(() => fail(new DOMException(
-                `Microphone opened, but the host audio context did not start (${audio!.context.state}).`,
+                `Capture opened, but the host audio context did not start (${audio!.context.state}).`,
                 "NotReadableError")), 15000);
               await audio.ready;
               clearTimeout(audioTimer);

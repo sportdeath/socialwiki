@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMediaAdapter } from "../src/bridges/peripherals/adapters/media/host";
 import { createGetUserMedia } from "../src/bridges/peripherals/adapters/media/child";
+import { captureMedia } from "../src/bridges/peripherals/adapters/media/capture";
 import { createVideoSender, createVideoReceiver } from "../src/bridges/peripherals/adapters/media/video";
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
@@ -81,6 +82,36 @@ afterEach(async () => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe("guarded camera and microphone", () => {
+  it("returns video immediately when a shared screen has no audio and stops the host track on release", async () => {
+    const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: false }));
+    const screen = new Track("video");
+    const getDisplayMedia = vi.fn(async () => new Stream([screen]));
+    const getUserMedia = vi.fn();
+    const permissions = createPeripheralPermissions({ storage: null, ask });
+    const native = { getDisplayMedia, getUserMedia } as unknown as MediaDevices;
+    const host = createPeripheralsHost(new Map([["media", createMediaAdapter(native)]]), permissions);
+    const options = { video: { displaySurface: "window" }, audio: true };
+    const stream = await captureMedia(host, options, "getDisplayMedia");
+    expect(stream.getAudioTracks()).toHaveLength(0);
+    expect(ask.mock.calls[0][1].map(permission => permission.capability)).toEqual(["display-capture"]);
+    expect(getDisplayMedia).toHaveBeenCalledExactlyOnceWith(options);
+    expect(getUserMedia).not.toHaveBeenCalled();
+    stream.getVideoTracks()[0].stop();
+    await flush();
+    expect(screen.readyState).toBe("ended");
+  });
+
+  it("preserves a cancelled screen chooser and skips capture when the document is denied", async () => {
+    const ask = vi.fn<AskPermission>().mockResolvedValueOnce({ allow: true, remember: false })
+      .mockResolvedValueOnce({ allow: false, remember: false });
+    const getDisplayMedia = vi.fn().mockRejectedValue(new DOMException("Cancelled", "NotAllowedError"));
+    const permissions = createPeripheralPermissions({ storage: null, ask });
+    const host = createPeripheralsHost(new Map([["media", createMediaAdapter({ getDisplayMedia } as unknown as MediaDevices)]]), permissions);
+    await expect(captureMedia(host, { video: true }, "getDisplayMedia")).rejects.toMatchObject({ name: "NotAllowedError", message: "Cancelled" });
+    await expect(captureMedia(host, { video: true }, "getDisplayMedia")).rejects.toMatchObject({ name: "NotAllowedError" });
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+  });
+
   it("authorizes both devices before making one native capture request", async () => {
     const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: false }));
     const s = setup(ask);

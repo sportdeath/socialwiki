@@ -8,7 +8,7 @@ cancellation. A request-scoped `send` call carries adapter controls back to the
 host through the same ancestor chain; sibling frames cannot address one another's
 requests. Requests and open-document registrations use the same open/close
 subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
-media (camera/microphone), screen wake locks, local files, and notifications. Add future adapters to the registry in `adapters/index.ts` without
+media (camera, microphone, screen sharing and speakers), screen wake locks, Serial, USB, HID, local files and notifications. Add future adapters to the registry in `adapters/index.ts` without
 duplicating transport, scope composition, permission UI, or lifecycle cleanup.
 
 - `parent.ts` assigns the containing transclusion's scope with the same
@@ -258,8 +258,32 @@ Limits of API transparency:
   constraints if a concrete use case warrants the additional complexity.
 - `enabled` operates on receiving tracks. Disabling them silences/hides their
   output but does not release the host device. Use stop.
-- Screen capture and audio-output selection are not bridged. The mediaDevices
-  facade is an EventTarget, not a branded native MediaDevices instance.
+- The mediaDevices facade implements EventTarget.
+
+### Screen sharing and audio output
+
+Call `getDisplayMedia()` during a click. The browser chooses a screen, window
+or tab at the trusted host. Video and any audio supplied by that surface use
+the same video-frame and PCM transports as camera and microphone. Stopping
+tracks, navigating away or revoking screen-sharing permission ends capture.
+
+Call `selectAudioOutput()` from a click, then pass its scoped `deviceId` to
+`audio.setSinkId(id)` or `video.setSinkId(id)`. When the browser supplies
+only `setSinkId()`, the host shows a chooser of the speakers it can enumerate.
+The element sends audio over the PCM bridge to the selected host speaker.
+Web Audio requires readable media, including CORS permission for cross-origin
+URLs. An empty sink ID returns playback to the default device.
+
+### Serial, USB and HID
+
+Call the native-shaped chooser in response to a click. The trusted host opens
+the browser's chooser. Each document scope can enumerate only its own
+selections in this host tab. A device can be open in one document at a time.
+Serial ports expose readable and writable byte streams and modem signals.
+USB devices expose configurations, interfaces, and transfer methods. HID
+devices accept output and feature reports and emit input reports.
+`forget()` clears the wiki scope's selection. Revocation and frame teardown
+release open devices and cancel active serial streams.
 
 The [manual media fixture](../../../test/browser/audio/README.md) exercises both
 paths through nested sandboxed frames using the real kernel and browser APIs.

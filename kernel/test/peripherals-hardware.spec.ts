@@ -1,0 +1,119 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createHardwareManager } from "../src/bridges/peripherals/adapters/hardware/child";
+import { createHardwareAdapter } from "../src/bridges/peripherals/adapters/hardware/host";
+import { type HardwareKind } from "../src/bridges/peripherals/adapters/hardware/shared";
+import { createPeripheralsHost } from "../src/bridges/peripherals/host";
+import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
+
+function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T) {
+  const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: true }));
+  const permissions = createPeripheralPermissions({ storage: null, ask });
+  const pick = vi.fn(async () => kind === "hid" ? [device] : device);
+  const list = vi.fn(async () => [device]);
+  const native = Object.assign(new EventTarget(), { requestDevice: pick, requestPort: pick, getPorts: list, getDevices: list });
+  const host = createPeripheralsHost(new Map([[kind, createHardwareAdapter(kind, native)]]), permissions);
+  function scope(id: string) {
+    const source = [{ id, name: id }];
+    const manager = createHardwareManager(kind, { ...host, start: (request, update) => host.start({ ...request, source }, update) });
+    return manager as EventTarget & {
+      requestPort(options?: object): Promise<T>;
+      requestDevice(options: object): Promise<K extends "hid" ? T[] : T>;
+      getDevices(): Promise<T[]>;
+      getPorts(): Promise<T[]>;
+    };
+  }
+  return { ask, native, pick, list, scope, permissions };
+}
+
+afterEach(() => window.dispatchEvent(new Event("pagehide")));
+
+it("keeps USB choices scoped and returns transfer data and packet descriptors", async () => {
+  const data = new DataView(Uint8Array.of(0x24).buffer);
+  const usb = Object.assign(new EventTarget(), {
+    vendorId: 42, productId: 5, configuration: null, configurations: [], opened: false,
+    async open() { this.opened = true; },
+    async close() { this.opened = false; },
+    async transferIn(_endpoint: number, _length: number) { return { status: "ok", data }; },
+    async isochronousTransferIn(_endpoint: number, _packets: number[]) { return { data, packets: [{ status: "ok", data }] }; },
+    async forget() {},
+  });
+  const { scope, list, pick, ask } = setup("usb", usb);
+  ask.mockResolvedValue({ allow: true, remember: false });
+  const drawing = scope("drawing");
+  const chat = scope("chat");
+  expect(await chat.getDevices()).toEqual([]);
+  expect(list).not.toHaveBeenCalled();
+  const selected = await drawing.requestDevice({ filters: [{ vendorId: 42 }] });
+  expect(pick).toHaveBeenCalledWith({ filters: [{ vendorId: 42 }] });
+  expect(await drawing.getDevices()).toEqual([selected]);
+  await selected.open();
+  expect((await selected.transferIn(1, 1)).data.getUint8(0)).toBe(0x24);
+  expect((await selected.isochronousTransferIn(1, [1])).packets[0].data.getUint8(0)).toBe(0x24);
+  expect(await chat.getDevices()).toEqual([]);
+  expect(ask).toHaveBeenCalledTimes(1);
+  await selected.forget();
+  expect(usb.opened).toBe(false);
+  expect(await drawing.getDevices()).toEqual([]);
+  await expect(selected.open()).rejects.toMatchObject({ name: "InvalidStateError" });
+});
+
+it("serializes hardware ownership, delivers HID reports and releases the device on revocation", async () => {
+  const hid = Object.assign(new EventTarget(), {
+    vendorId: 8, productId: 4, productName: "Test HID", collections: [], opened: false,
+    async open() { this.opened = true; },
+    async close() { this.opened = false; },
+    sendReport: vi.fn(async (_id: number, _data: Uint8Array) => {}),
+  });
+  const { scope, permissions } = setup("hid", hid);
+  const [drawing] = await scope("drawing").requestDevice({ filters: [] });
+  const [chat] = await scope("chat").requestDevice({ filters: [] });
+  await drawing.open();
+  await expect(chat.open()).rejects.toMatchObject({ name: "InvalidStateError" });
+  await drawing.sendReport(7, Uint8Array.of(9));
+  expect(hid.sendReport).toHaveBeenCalledWith(7, Uint8Array.of(9));
+  const reports = vi.fn();
+  const other = vi.fn();
+  drawing.addEventListener("inputreport", reports);
+  chat.addEventListener("inputreport", other);
+  const data = new DataView(Uint8Array.of(19).buffer);
+  hid.dispatchEvent(Object.assign(new Event("inputreport"), { reportId: 5, data }));
+  expect(reports.mock.calls[0][0]).toMatchObject({ device: drawing, reportId: 5, data });
+  expect(other).not.toHaveBeenCalled();
+  permissions.revoke({ source: [{ id: "drawing", name: "drawing" }], capability: "hid" });
+  await vi.waitFor(() => expect(hid.opened).toBe(false));
+  await chat.open();
+  await expect(drawing.sendReport(1, Uint8Array.of(1))).rejects.toMatchObject({ name: "InvalidStateError" });
+  await chat.close();
+});
+
+it("moves bytes through both serial streams and releases their native locks on teardown", async () => {
+  const write = vi.fn();
+  const serial = Object.assign(new EventTarget(), {
+    getInfo: () => ({ usbVendorId: 11 }), connected: true,
+    readable: new ReadableStream<Uint8Array>({ start(c) { c.enqueue(Uint8Array.of(1, 2)); } }),
+    writable: new WritableStream<Uint8Array>({ write }),
+    open: vi.fn(async (_options: object) => {}), close: vi.fn(async () => {}),
+  });
+  const { scope } = setup("serial", serial);
+  const port = await scope("drawing").requestPort();
+  expect(port.getInfo()).toEqual({ usbVendorId: 11 });
+  await port.open({ baudRate: 9600 });
+  expect(serial.open).toHaveBeenCalledWith({ baudRate: 9600 });
+  const reader = port.readable.getReader();
+  expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2));
+  reader.releaseLock();
+  const writer = port.writable.getWriter();
+  await writer.write(Uint8Array.of(9));
+  writer.releaseLock();
+  await vi.waitFor(() => expect(write.mock.calls[0][0]).toEqual(Uint8Array.of(9)));
+  window.dispatchEvent(new Event("pagehide"));
+  await vi.waitFor(() => expect(serial.close).toHaveBeenCalledTimes(1));
+  expect(serial.writable.locked || serial.readable.locked).toBe(false);
+});
+
+it("leaves a denied hardware chooser unopened", async () => {
+  const { scope, ask, pick } = setup("usb", new EventTarget());
+  ask.mockResolvedValueOnce({ allow: false, remember: true });
+  await expect(scope("drawing").requestDevice({ filters: [] })).rejects.toMatchObject({ name: "NotAllowedError" });
+  expect(pick).not.toHaveBeenCalled();
+});

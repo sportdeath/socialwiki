@@ -142,7 +142,9 @@ export function createPeripheralPermissions(options: {
         if (signal.aborted) return false;
         load();
         if (requested.some((decision) => decisions.get(permissionKey(decision))?.allow === false)) return false;
-        const missing = requested.filter((decision) => !decisions.has(permissionKey(decision)));
+        const missing = requested.filter((decision) => (!decisions.has(permissionKey(decision))
+          && !(decision.reuseActive && state(decision) === "granted"))
+          || (decision.needsActivation && navigator.userActivation?.isActive === false));
         if (!missing.length) return true;
         const answer = await ask(source, missing, signal);
         if (signal.aborted) return false;

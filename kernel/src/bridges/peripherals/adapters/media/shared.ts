@@ -12,6 +12,7 @@ export type TrackInfo = {
 export type MediaCommand = { type: "stopTrack"; kind: MediaKind }
   | { type: "applyConstraints"; kind: MediaKind; constraints: MediaTrackConstraints };
 export type MediaEvent = { type: "trackEnded"; kind: MediaKind }
+  | { type: "captureTracks"; kinds: MediaKind[] }
   | { type: "trackState"; track: TrackInfo }
   | { type: "audio"; port: MessagePort; channels: number; track: TrackInfo }
   | { type: "video"; port: MessagePort; track: TrackInfo };
@@ -31,6 +32,10 @@ export function serializeMediaError(error: unknown): MediaError {
   const value = error as Partial<MediaError> | null;
   return { name: value?.name || "NotReadableError", message: value?.message || "Media capture failed.",
     ...(typeof value?.constraint === "string" ? { constraint: value.constraint } : {}) };
+}
+export function displayConstraints(input: DisplayMediaStreamOptions = {}): DisplayMediaStreamOptions {
+  if (!input || typeof input !== "object" || input.video === false) throw new TypeError("Screen capture requires video.");
+  return { ...structuredClone(input), video: input.video ?? true };
 }
 export function mediaException(error: MediaError): Error {
   const result = error.name === "TypeError" ? new TypeError(error.message) : new DOMException(error.message, error.name);
