@@ -32,8 +32,8 @@ const { parseAddress } = window.route;
 const initUrl = new URL("init.js", lensesUrl).href;
 
 // Update the containing document with this lens's status and HTML.
-function emitLensOutput(status: string, srcdoc?: string) {
-  window.emit("sw-lens-output", { status, srcdoc });
+function emitLensOutput(status: string, srcdoc?: string, baseDocument?: string) {
+  window.emit("sw-lens-output", { status, srcdoc, baseDocument });
 }
 
 function setup() {
@@ -210,7 +210,7 @@ function setup() {
         byte.toString(16).padStart(2, "0"),
       ).join("");
 
-      emitLensOutput("ok", html);
+      emitLensOutput("ok", html, mediaAddress);
       showDocument(html, id);
       siteQuery.value = parseAddress(renderedAddress).query;
     } catch (error) {

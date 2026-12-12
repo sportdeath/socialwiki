@@ -44,6 +44,7 @@ function setup() {
     // The latest document produced by View or History. Any route change
     // invalidates it until the active lens reports its new output.
     const srcdoc = ref<string | null>(null);
+    const baseDocument = ref<string | null>(null);
     const showSettingsDialog = ref(false);
     const navOpen = ref(true);
     const isSmall = ref(false);
@@ -169,6 +170,7 @@ function setup() {
             // output. The site's own query does not: View updates that state
             // without reloading or re-emitting the same source document.
             srcdoc.value = null;
+            baseDocument.value = null;
             applyDocumentMetadata({ title: "", icon: null },
                 nextSiteName || "Social.Wiki");
         }
@@ -200,7 +202,7 @@ function setup() {
     // their output must come through the lens-output contract instead.
     function onLensOutput(event: CustomEvent<unknown>) {
         if (typeof event.detail !== "object" || event.detail === null) return;
-        const { status, srcdoc: output } = event.detail as Record<string, unknown>;
+        const { status, srcdoc: output, baseDocument: source } = event.detail as Record<string, unknown>;
         if (
             typeof status !== "string" ||
             (output !== undefined && typeof output !== "string")
@@ -208,6 +210,7 @@ function setup() {
             return;
         }
         srcdoc.value = output ?? null;
+        baseDocument.value = status === "not-found" ? "" : typeof source === "string" ? source : null;
     }
 
     function onLensMetadata(event: CustomEvent<unknown>) {
@@ -234,8 +237,11 @@ function setup() {
             lens.value === "e"
                 ? new URLSearchParams(lensParams.value)
                 : new URLSearchParams(
-                    srcdoc.value ? { draft: srcdoc.value } : undefined,
+                    srcdoc.value !== null ? { draft: srcdoc.value } : undefined,
                 );
+        if (lens.value !== "e" && baseDocument.value !== null) {
+            editParams.set("baseDocument", baseDocument.value);
+        }
         return composeQuery(undefined,
             composeAddress("e", composeQuery(editParams, siteAddress.value))
         );
