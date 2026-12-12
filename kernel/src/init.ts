@@ -43,7 +43,7 @@ const kernelSource: Promise<string> = currentScript.src
 if (window.top !== window) {
   // Only sandboxed documents need the application libraries. A root module
   // may report an unresolved bare import; the classic kernel still wraps it.
-  installBrowserImports();
+  if (!currentScript.hasAttribute("data-lite")) installBrowserImports();
 
   // Set up a connection to the parent document for
   // passing Graffiti data, navigation requests,

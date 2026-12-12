@@ -12,7 +12,7 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
   <script src="https://social.wiki/init.js"></script>
   ```
   It sets up the runtime, defines `window.Graffiti` and other globals, and provides an import map for `"vue"` and `"@graffiti-garden/wrapper-vue"`
-- Do not add your own import map. Use full CDN URLs for packages other than `"vue"` and `"@graffiti-garden/wrapper-vue"`
+- With the default import map, use full CDN URLs for other packages. To supply your own map or use only the kernel, add `data-lite` to the `init.js` script. This skips the built-in map for that document. The Graffiti bridge and `<sw-transclude>` are still available, and each transcluded document chooses its own mode.
 - Import each Vue helper you use from `"vue"` (such as `ref` or `computed`); there is no global `Vue`.
 - HTML structure:
   ```html
