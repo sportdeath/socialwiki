@@ -60,6 +60,7 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
   - Device location via `navigator.geolocation`
   - Clipboard via `navigator.clipboard`
   - Native sharing via `navigator.share`
+  - Keep the screen awake via `await navigator.wakeLock.request("screen")` when available. Request it from a visible page, listen for the sentinel's `release` event, and call `release()` when finished.
   - Notifications via `Notification`
   - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`

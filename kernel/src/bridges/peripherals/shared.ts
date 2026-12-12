@@ -20,6 +20,7 @@ export type PeripheralSession = {
 };
 export type PeripheralFeatures = {
   geolocation?: boolean;
+  screenWakeLock?: boolean;
   media?: MediaTrackSupportedConstraints;
   enumerateDevices?: boolean;
   filePickers?: string[];

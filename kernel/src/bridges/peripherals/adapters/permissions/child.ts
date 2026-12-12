@@ -9,7 +9,8 @@ export function installPermissionsAdapter(service: PeripheralsService) {
   // Shadow it on a facade rather than redefining browser-owned properties.
   const permissions = Object.create(nativePermissions ?? null);
   Object.defineProperty(permissions, "query", { configurable: true, writable: true,
-    value: (descriptor: PermissionDescriptor) => permissionNames.includes(descriptor?.name) ? query(descriptor)
+    value: (descriptor: PermissionDescriptor) => permissionNames.includes(descriptor?.name)
+      && (descriptor.name !== "screen-wake-lock" || service.features.screenWakeLock) ? query(descriptor)
       : nativeQuery ? nativeQuery(descriptor) : Promise.reject(new TypeError("Unsupported permission name.")) });
   Object.defineProperty(navigator, "permissions", { configurable: true, value: permissions });
 }

@@ -8,7 +8,7 @@ cancellation. A request-scoped `send` call carries adapter controls back to the
 host through the same ancestor chain; sibling frames cannot address one another's
 requests. Requests and open-document registrations use the same open/close
 subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
-media (camera/microphone), local files, and notifications. Add future adapters to the registry in `adapters/index.ts` without
+media (camera/microphone), screen wake locks, local files, and notifications. Add future adapters to the registry in `adapters/index.ts` without
 duplicating transport, scope composition, permission UI, or lifecycle cleanup.
 
 - `parent.ts` assigns the containing transclusion's scope with the same
