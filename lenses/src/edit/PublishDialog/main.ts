@@ -46,13 +46,11 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         normalizeSiteVersions(publishedVersions.value, normalizedPublishSiteName.value),
     ));
     const latest = computed(() => versions.value[0]);
-    const conflict = computed(() => !isFirstPoll.value && !props.sourceSiteName &&
-        normalizedPublishSiteName.value === props.siteName && props.baseDocument !== null &&
-        (latest.value?.value.document ?? "") !== props.baseDocument);
-    // Acknowledgment applies to the version the author reviewed.
-    watch(() => conflict.value ? latest.value?.url ?? "" : null, () => {
-        publishAudienceConfirmed.value = false;
-    }, { flush: "sync" });
+    const conflict = computed(() => {
+        if (isFirstPoll.value || props.baseDocument === null) return false;
+        if (props.sourceSiteName || normalizedPublishSiteName.value !== props.siteName) return false;
+        return (latest.value?.value.document ?? "") !== props.baseDocument;
+    });
     const previewSiteName = ref(normalizedPublishSiteName.value);
     const previewStatus = ref<"loading" | "ok" | "not-found" | "error">("loading");
     watch(normalizedPublishSiteName, (name, _previousName, onCleanup) => {
@@ -65,15 +63,13 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     const previewShowsSite = computed(() =>
         previewSiteName.value === normalizedPublishSiteName.value && previewStatus.value === "ok",
     );
-    watch(previewShowsSite, () => { publishAudienceConfirmed.value = false; });
     const publishSiteHref = computed(
         () => `#/v?/${normalizedPublishSiteName.value}`,
     );
-    watch(publishDialogSiteName, (nextSiteName, previousSiteName) => {
-        if (nextSiteName !== previousSiteName) {
-            publishAudienceConfirmed.value = false;
-        }
-    });
+    // The author confirms the destination and revision they saw before the final poll.
+    watch([normalizedPublishSiteName, previewShowsSite, conflict, () => latest.value?.url], () => {
+        publishAudienceConfirmed.value = false;
+    }, { flush: "sync" });
 
     onMounted(async () => {
         await nextTick();
@@ -125,8 +121,6 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         publishSiteHref,
         previewShowsSite,
         previewSiteName,
-        previewStatus,
-        isFirstPoll,
         discoveryError,
         cancelPublishDialog,
         selectAllPublishSiteName,
