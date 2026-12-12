@@ -277,14 +277,14 @@ useGraffitiDiscover(
 - If `session` omitted, will only return public objects (`allowed` omitted/undefined/null).
 - Only use `session` if you explicitly want to include private objects.
 - Component `<graffiti-discover :channels="[...]" :schema="{...}" v-slot="{ objects, error, isFirstPoll, poll }">`
-- Render the slot's `objects` directly. Discovery replaces the array as results change. When an event handler needs the current list, call `useGraffitiDiscover` once in `setup()` and read `objects.value` in the handler. Use the same ref for rendering.
+- Render the slot's `objects` directly. Discovery replaces that array as results change. If an event handler also needs the list, use a single `useGraffitiDiscover` in `setup()` for both rendering and the handler. Read `objects.value` when the event fires.
 - Discovery automatically polls when first attached and when arguments change. Use `poll()` only for explicit refresh.
 - `isFirstPoll` stays true until the first successful poll after a change of arguments; use it as a loading signal.
 - If `error` is set, display it with "Retrying…" even while `isFirstPoll` is true; discover retries automatically until it clears.
 - For ongoing updates from other people (e.g. messaging), enable `autopoll` on at most ONE discovery; it is resource heavy. Local posts/deletes propagate reactively to `objects`; no `autopoll` necessary.
 - Discover calls are expensive. For per-item data (e.g. reactions), discover in batches. E.g. pass `() => posts.objects.value.map(post => post.url)` to a second `useGraffitiDiscover`; do not put a discovery in each repeated row.
 - When several record types share channels and an audience, use one schema with `anyOf` and separate the results by type. Keep private and public reads separate.
-- Give each query stable channels, schema, and session so repeated reads can reuse the cache. A recent-activity view can require a numeric `value.time` with a `minimum` cutoff. Compute that cutoff once per time window so each render can reuse the same query.
+- Identical queries share a cache. For recent activity, set a `minimum` on numeric `value.time`. Update the cutoff when the time window changes instead of on every render.
 - Pass an array of channels even for one channel: `:channels="['my-channel']"`
 
 ##### useGraffitiGet
@@ -388,8 +388,8 @@ To make your document usable and secure under this model:
   - Do NOT use `window.location.href`. It is not available.
   - Actor/object/media URLs need no prefix. Use short custom prefixes such as `topic:` or `geolocation:`, not URLs (i.e. folksonomy, not the semantic web).
 - Always pass channels as an array, even for one channel.
-- Anyone who knows a channel can discover its public objects. For a private message, post to channels both participants can find after a reload (for example, their actor IDs), set `allowed: [recipientActor]`, and discover with the reader's session. The sender can also read the message. Give private attachments the same audience.
-- For separate groups, let participants create or join a group and derive its channels from a stable group ID. A shared channel would put every group's public records in one discovery.
+- Anyone who knows a channel can discover its public objects. Give each group its own stable channel, such as `group:${groupId}`.
+- For private messages, use both participants' actor IDs as channels so they can find the conversation again. Set `allowed: [recipientActor]` on the message and its attachments. The sender retains access. Discover with the reader's session.
 - Explain channel intent in comments.
 - Remember: you cannot truly prevent others from posting to your channels outside your UI.
   - Mitigate by filtering displayed objects (e.g., only owner-authored posts) + schema constraints.
@@ -680,7 +680,7 @@ Transclusion is including one Social.Wiki document within another.
 
 These are example objects to pass to `graffiti.post(object, session)`. Graffiti adds `actor` and `url`. The shapes and channels you use in your app are entirely up to you.
 
-People can already have profiles. Look in the person's actor channel for a profile they authored that describes that same actor. Use their handle when a profile is missing.
+Look for an existing profile in the person's actor channel. Check that both `object.actor` and `object.value.describes` match that actor. Fall back to their handle.
 
 ```js
 const profile = {
