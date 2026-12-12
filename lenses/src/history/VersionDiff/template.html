@@ -2,10 +2,10 @@
     <details class="version-diff" @toggle="open = $event.currentTarget.open">
         <summary>Compare source</summary>
         <label>
-            Changes from this version to
-            <select v-model="targetUrl">
-                <option value="">Latest version</option>
-                <option v-for="other in versions" :key="other.url" :value="other.url">
+            {{ targetIsOlder ? 'Changes to this version from' : 'Changes from this version to' }}
+            <select :value="target?.url" @change="targetUrl = $event.target.value">
+                <option v-for="other in others" :key="other.url" :value="other.url">
+                    {{ other.url === versions[0].url ? 'Latest · ' : '' }}
                     {{ new Date(other.value.time).toLocaleString() }} · {{ other.value.changes || 'No summary provided' }}
                 </option>
             </select>

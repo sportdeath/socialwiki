@@ -30,13 +30,13 @@ export default defineComponent({
     const graffiti = useGraffiti();
     const open = ref(false);
     const targetUrl = ref("");
-    const target = computed(() => targetUrl.value
-      ? props.versions.find(version => version.url === targetUrl.value)
-      : props.versions[0]);
-    watch(target, version => {
-      // A deleted comparison target falls back to Latest.
-      if (!version) targetUrl.value = "";
-    });
+    // History is newest first. Compare with the latest other revision by default.
+    const others = computed(() =>
+      props.versions.filter(version => version.url !== props.version.url));
+    const target = computed(() =>
+      others.value.find(version => version.url === targetUrl.value) ?? others.value[0]);
+    const targetIsOlder = computed(() =>
+      props.versions.indexOf(target.value) > props.versions.indexOf(props.version));
     const comparison = shallowRef<string | Part[] | null>(null);
 
     async function readSource(document: string) {
@@ -44,13 +44,14 @@ export default defineComponent({
       return media.data.text();
     }
 
-    watch([open, () => props.version.value.document, () => target.value?.value.document],
-      async ([expanded, from, to], _previous, onCleanup) => {
-        if (!expanded || !to) {
+    watch(
+      [open, () => props.version.value.document, () => target.value?.value.document, targetIsOlder],
+      async ([expanded, selected, other, older], _previous, onCleanup) => {
+        if (!expanded || !other) {
           comparison.value = null;
           return;
         }
-        if (from === to) {
+        if (selected === other) {
           comparison.value = identical;
           return;
         }
@@ -59,6 +60,7 @@ export default defineComponent({
         onCleanup(() => { current = false; });
         comparison.value = "Loading comparison…";
         try {
+          const [from, to] = older ? [other, selected] : [selected, other];
           const [before, after, { presentableDiff }] = await Promise.all([
             readSource(from), readSource(to), import("@codemirror/merge"),
           ]);
@@ -70,6 +72,6 @@ export default defineComponent({
         }
       },
     );
-    return { open, targetUrl, comparison };
+    return { open, others, target, targetUrl, targetIsOlder, comparison };
   },
 });
