@@ -48,6 +48,14 @@ test("the loader shortens a MyPage link, restores its source and ignores stale r
   assert.deepEqual(visits, [short]);
   window.query = short;
   sync();
+  assert.equal(requests.length, 1, "a save does not read the draft back from storage");
+  assert.equal(browser.query, inline);
+
+  window.query = "?/home";
+  sync();
+  window.query = short;
+  sync();
+  assert.equal(requests[1].query, undefined, "Back restores the current stored draft");
   reply(requests[1].id, inline);
   assert.equal(browser.query, inline);
 

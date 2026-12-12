@@ -20,6 +20,7 @@ export function draftRoutes(browser: TranscludeElement) {
   // Ignore late storage replies after a different link or Back wins.
   let navigation = 0;
   let receive: ((query?: string) => void) | undefined;
+  let saved: { short: string; inline: string } | undefined;
   const display = (query: string) => browser.setAttribute("query", query);
 
   // A nested document may navigate, but cannot issue storage requests itself.
@@ -29,32 +30,42 @@ export function draftRoutes(browser: TranscludeElement) {
     event.preventDefault();
     const { id, query } = (event as CustomEvent).detail;
     if (id !== navigation) return;
-    receive?.(query);
+    const callback = receive;
     receive = undefined;
+    callback?.(query);
   });
 
-  window.handleNavigation(to => {
+  // A destination is a request from the browser. Without one, the address
+  // bar has already changed (for example, on Back or reload).
+  function route(query: string, destination?: string) {
     ++navigation;
     receive = undefined;
-    const query = localQuery(to);
-    if (!query || !needsStorage(query)) return window.navigate(to);
-    receive = short => { if (short) window.navigate(short); };
-    window.emit(draftRequest, { id: navigation, query });
-  });
-
-  return function syncBrowserRoute() {
-    ++navigation;
-    receive = undefined;
-    const query = window.query;
+    const previous = saved;
+    saved = undefined;
     if (needsStorage(query)) {
-      // A pasted inline draft is already readable even if storage is full.
-      receive = short => short ? window.navigate(short) : display(query);
+      receive = short => {
+        if (short) {
+          saved = { short, inline: query };
+          window.navigate(short);
+        } else if (destination === undefined) {
+          // A pasted inline draft is readable even if storage is full.
+          display(query);
+        }
+      };
       window.emit(draftRequest, { id: navigation, query });
+    } else if (destination !== undefined) {
+      window.navigate(destination);
+    } else if (previous?.short === query) {
+      // Avoid reading and transferring the entire draft again after each save.
+      display(previous.inline);
     } else if (hasReference(query)) {
       receive = expanded => { if (expanded) display(expanded); };
       window.emit(draftRequest, { id: navigation });
     } else {
       display(query);
     }
-  };
+  }
+
+  window.handleNavigation(to => route(localQuery(to) ?? "", to));
+  return () => route(window.query);
 }
