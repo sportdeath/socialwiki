@@ -1,6 +1,9 @@
+import type { Graffiti } from "@graffiti-garden/api";
 import type { TranscludeElement } from "../../kernel/src/transclude/element";
+import { composeAddress, composeQuery, parseAddress, parseQuery } from "../../kernel/src/route";
 import { decodeUrlQuery } from "../../kernel/src/url-route";
-import { draftRequest, draftResult, hasReference, needsStorage } from "./editor-drafts";
+
+const maxInline = 64 * 1024;
 
 function localQuery(to: string) {
   if (to.startsWith("?")) return to;
@@ -15,57 +18,79 @@ function localQuery(to: string) {
   } catch { /* Forward other destinations unchanged. */ }
 }
 
-/** Translate drafts only at the boundary between the wiki URL and its browser. */
-export function draftRoutes(browser: TranscludeElement) {
-  // Ignore late storage replies after a different link or Back wins.
+function editRoute(query: string) {
+  const root = parseQuery(query);
+  const { name, query: inner } = parseAddress(root.address);
+  if (name !== "e" && name !== "edit") return;
+  const { params, address } = parseQuery(inner);
+  if (!params || !address) return;
+  // The edit query stays the same when an old "e" bookmark redirects to "edit".
+  const key = () => composeQuery(params, address);
+  return { params, key, serialize: () => composeQuery(root.params, composeAddress(name, key())) };
+}
+
+/** Only the open editor holds oversized source. Reloading can retrieve its published revision. */
+export function draftRoutes(
+  browser: Pick<TranscludeElement, "setAttribute">,
+  graffiti: Pick<Graffiti, "getMedia">,
+) {
+  let active: { key: string; html: string } | undefined;
+  const inFlight = new Set<string>();
   let navigation = 0;
-  let receive: ((query?: string) => void) | undefined;
-  let saved: { short: string; inline: string } | undefined;
-  const display = (query: string) => browser.setAttribute("query", query);
 
-  // A nested document may navigate, but cannot issue storage requests itself.
-  browser.addEventListener(draftRequest, event => event.preventDefault());
-  window.addEventListener(draftResult, event => {
-    if (event.target !== window) return;
-    event.preventDefault();
-    const { id, query } = (event as CustomEvent).detail;
-    if (id !== navigation) return;
-    const callback = receive;
-    receive = undefined;
-    callback?.(query);
-  });
-
-  // A destination is a request from the browser. Without one, the address
-  // bar has already changed (for example, on Back or reload).
-  function route(query: string, destination?: string) {
-    ++navigation;
-    receive = undefined;
-    const previous = saved;
-    saved = undefined;
-    if (needsStorage(query)) {
-      receive = short => {
-        if (short) {
-          saved = { short, inline: query };
-          window.navigate(short);
-        } else if (destination === undefined) {
-          // A pasted inline draft is readable even if storage is full.
-          display(query);
-        }
-      };
-      window.emit(draftRequest, { id: navigation, query });
-    } else if (destination !== undefined) {
-      window.navigate(destination);
-    } else if (previous?.short === query) {
-      // Avoid reading and transferring the entire draft again after each save.
-      display(previous.inline);
-    } else if (hasReference(query)) {
-      receive = expanded => { if (expanded) display(expanded); };
-      window.emit(draftRequest, { id: navigation });
-    } else {
-      display(query);
+  function shorten(query: string) {
+    const edit = editRoute(query);
+    const html = edit?.params.get("draft");
+    if (!edit || html == null) return;
+    if (html.length <= maxInline) {
+      if (!edit.params.has("draftOmitted")) return;
+      edit.params.delete("draftOmitted");
+      return edit.serialize();
     }
+    edit.params.delete("draft");
+    edit.params.set("draftOmitted", "1");
+    active = { key: edit.key(), html };
+    inFlight.add(active.key);
+    return edit.serialize();
   }
 
-  window.handleNavigation(to => route(localQuery(to) ?? "", to));
-  return () => route(window.query);
+  window.handleNavigation(to => {
+    ++navigation;
+    const query = localQuery(to);
+    const short = query && shorten(query);
+    if (short && short === window.query) void syncBrowserRoute();
+    else window.navigate(short || to);
+  });
+
+  async function syncBrowserRoute() {
+    const id = ++navigation;
+    const query = window.query;
+    const short = shorten(query);
+    if (short) return window.navigate(short);
+
+    const edit = editRoute(query);
+    // Ignore an older edit arriving after the user typed again. Keep the
+    // current source if signing in remounts the browser on the same route.
+    const key = edit?.key();
+    if (key && inFlight.delete(key) && key !== active?.key) return;
+    inFlight.clear();
+    if (key !== active?.key) active = undefined;
+    if (!edit || edit.params.has("draft")) return browser.setAttribute("query", query);
+    const { params } = edit;
+    const media = params.get("baseDocument");
+    if (active) {
+      params.set("draft", active.html);
+    } else if (media) {
+      try {
+        const { data } = await graffiti.getMedia(media, { types: ["text/html"] });
+        params.set("draft", await data.text());
+      } catch {
+        params.set("draftUnavailable", "1");
+      }
+    } else if (params.has("draftOmitted")) {
+      params.set("draftUnavailable", "1");
+    }
+    if (id === navigation) browser.setAttribute("query", edit.serialize());
+  }
+  return syncBrowserRoute;
 }
