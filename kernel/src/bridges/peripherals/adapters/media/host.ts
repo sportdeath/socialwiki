@@ -69,15 +69,17 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
               if (!stream.getVideoTracks().length) throw new DOMException("No screen was selected.", "NotReadableError");
               emit({ type: "captureTracks", kinds: stream.getAudioTracks().length ? ["video", "audio"] : ["video"] });
             }
+            const publishState = (track: MediaStreamTrack) => emit({ type: "trackState", track: trackInfo(track) });
             for (const track of stream.getTracks()) {
               track.addEventListener("ended", () => ended(track), { once: true });
-              const state = () => emit({ type: "trackState", track: trackInfo(track) });
+              const state = () => publishState(track);
               track.addEventListener("mute", state);
               track.addEventListener("unmute", state);
             }
             if (constraints.video) {
               const track = stream.getVideoTracks()[0];
-              video = createVideoSender(track, fail);
+              // Resizing a shared window changes its settings without a mute event.
+              video = createVideoSender(track, fail, () => publishState(track));
               emit({ type: "video", port: video.port, track: trackInfo(track) });
             }
             if (constraints.audio && stream.getAudioTracks().length) {

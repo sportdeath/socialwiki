@@ -1,34 +1,7 @@
 import type { PeripheralSession, PeripheralsService } from "../../shared";
 import { createAudioEndpoint } from "./audio";
 import { restoreError } from "../errors";
-
-// A MediaStream can bypass MediaElementAudioSourceNode. Reading its tracks
-// directly would keep sending audio even when the element is muted or paused.
-function checkSource(source: HTMLMediaElement["srcObject"]) {
-  if (source instanceof MediaStream) {
-    throw new DOMException('Live streams require the default speaker. Call setSinkId("") first.', "NotSupportedError");
-  }
-}
-
-// A page can assign a stream after setSinkId resolves. Guard only this element
-// while its audio is routed, leaving the original source intact on failure.
-function guardSource(element: HTMLMediaElement) {
-  checkSource(element.srcObject);
-  const own = Object.getOwnPropertyDescriptor(element, "srcObject");
-  const descriptor = own ?? Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "srcObject");
-  const set = descriptor?.set;
-  if (!set) return;
-  const assign = function (this: HTMLMediaElement, value: HTMLMediaElement["srcObject"]) {
-    checkSource(value);
-    set.call(this, value);
-  };
-  Object.defineProperty(element, "srcObject", { ...descriptor, set: assign });
-  return () => {
-    if (Object.getOwnPropertyDescriptor(element, "srcObject")?.set !== assign) return;
-    if (own) Object.defineProperty(element, "srcObject", own);
-    else Reflect.deleteProperty(element, "srcObject");
-  };
-}
+import { routeStreams } from "./output-stream";
 
 export function installAudioOutput(service: Pick<PeripheralsService, "features" | "start">, devices: EventTarget) {
   const selected = new Map<string, MediaDeviceInfo>();
@@ -62,7 +35,7 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
       cleanups.add(stop);
     }) });
   type State = { endpoint: ReturnType<typeof createAudioEndpoint>; source?: MediaElementAudioSourceNode;
-    current: string; stop?: () => void; generation: number };
+    streams?: ReturnType<typeof routeStreams>; current: string; stop?: (useDefault?: boolean) => void; generation: number };
   const routes = new WeakMap<HTMLMediaElement, State>();
   const native = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "sinkId");
   Object.defineProperty(HTMLMediaElement.prototype, "sinkId", { configurable: true, get(this: HTMLMediaElement) {
@@ -72,7 +45,6 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
     value: async function(this: HTMLMediaElement, id: string) {
       const element = this;
       if (id && !selected.has(id)) throw new DOMException("Choose this speaker first.", "NotFoundError");
-      if (id) checkSource(element.srcObject);
       let state = routes.get(element);
       if (!state && id === "") return;
       if (!state) {
@@ -82,19 +54,20 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
       }
       const route = state;
       const generation = ++route.generation;
+      if (!id) { route.stop?.(true); return; }
       if (id === route.current) return;
-      if (!id) { route.stop?.(); return; }
       await new Promise<void>((resolve, reject) => {
         let sender: AudioWorkletNode | undefined;
         let port: MessagePort | undefined;
         let session: PeripheralSession;
-        let restoreSource: (() => void) | undefined;
         let ended = false;
-        const stop = () => {
+        const stop = (useDefault = false) => {
           if (ended) return;
           ended = true; cleanups.delete(stop); session.stop();
-          restoreSource?.();
           if (route.stop === stop) {
+            // Losing a grant must never move a playing call to another speaker.
+            route.streams?.restore(useDefault);
+            route.streams = undefined;
             route.source?.disconnect();
             route.source?.connect(route.endpoint.context.destination);
             route.current = ""; route.stop = undefined;
@@ -114,17 +87,23 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
             stop(); return;
           }
           port = event.value as MessagePort;
-          void route.endpoint.ready.then(() => {
+          void route.endpoint.ready.then(async () => {
             if (ended || generation !== route.generation) { stop(); return; }
             sender = route.endpoint.node("send", 2);
             sender.port.postMessage(port, [port!]);
-            route.stop?.();
-            restoreSource = guardSource(element);
-            route.source ??= route.endpoint.context.createMediaElementSource(element);
+            const { context } = route.endpoint;
+            route.source ??= context.createMediaElementSource(element);
+            const previous = route.stop;
             route.stop = stop;
-            route.source.disconnect(); route.source.connect(sender);
-            sender.connect(route.endpoint.context.destination);
-            route.current = id; resolve();
+            previous?.();
+            route.streams ??= routeStreams(element, context);
+            for (const source of [route.source, route.streams.gain]) {
+              source.disconnect();
+              source.connect(sender);
+            }
+            sender.connect(context.destination);
+            await route.streams.ready;
+            if (!ended) { route.current = id; resolve(); }
           }).catch(error => { reject(error); stop(); });
         });
         cleanups.add(stop);

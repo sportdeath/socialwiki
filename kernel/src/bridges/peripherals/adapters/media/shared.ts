@@ -32,6 +32,8 @@ export function displayConstraints(input: DisplayMediaStreamOptions = {}): Displ
   return { ...structuredClone(input), video: input.video ?? true };
 }
 export function trackInfo(track: MediaStreamTrack): TrackInfo {
+  // Capture handles can be restricted to the host origin. The browser does
+  // not expose their audience, so keep them and their change events local.
   return { kind: track.kind as MediaKind, muted: track.muted, label: track.label, settings: track.getSettings(),
     constraints: track.getConstraints(), capabilities: track.getCapabilities?.() ?? {} };
 }
