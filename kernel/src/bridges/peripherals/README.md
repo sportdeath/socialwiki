@@ -9,7 +9,7 @@ host through the same ancestor chain; sibling frames cannot address one another'
 requests. Requests and open-document registrations use the same open/close
 subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
 media (camera, microphone, screen sharing and speakers), screen wake locks,
-Serial, USB, HID, Bluetooth, MIDI, NFC, gamepads, sensors, vibration, local
+Serial, USB, HID, Bluetooth, MIDI, NFC, gamepads, sensors, motion, XR, vibration, local
 files and notifications. Add future adapters to the registry in `adapters/index.ts` without
 duplicating transport, scope composition, permission UI, or lifecycle cleanup.
 
@@ -276,14 +276,15 @@ Bridged device objects can have different prototypes from their native counterpa
 | API | What the bridge changes |
 | --- | --- |
 | Screen sharing | Reuses the camera and microphone transports, including their timing limits. Capture handles are unavailable. |
-| Speaker selection | The bridge routes media elements only. Live `srcObject` streams require the default speaker. Call `await audio.setSinkId("")` before assigning one. |
+| Speaker selection | Media elements support URLs, blobs and the first live audio track in `srcObject`. To use a scoped speaker ID with Web Audio, send `createMediaStreamDestination().stream` to an element and call its `setSinkId()`. |
 | Serial, USB, HID | Each scope lists only devices it chose in this tab. One document can open a device at a time. |
-| Bluetooth LE | GATT access is limited to services granted to this scope. Advertisement scanning is unavailable. |
+| Bluetooth LE | Each scope sees its own advertisement filters and grants. Scanning alone gives no GATT access. |
 | MIDI | The host asks separately for System Exclusive. Synchronous `send()` cannot report later host errors. |
 | NFC | Scanning and writing have separate grants. Locking a tag requires confirmation every time. |
-| Gamepads | The first `getGamepads()` starts authorization and returns an empty list. Later calls read the latest snapshot. |
+| Gamepads | Adding a controller listener or calling `getGamepads()` starts authorization. Polling returns an empty list until the first snapshot arrives. |
 | Vibration | A `true` result means the request was queued. |
-| Generic Sensors | The bridge does not generate `devicemotion` or `deviceorientation` events. |
+| Motion and orientation | Readings use the same grants as the underlying sensors. Compass data also requires the magnetometer grant. |
+| WebXR | Inline sessions run in place. Call `await window.openXR(html)` from a click to open standalone HTML with one-time spatial tracking consent. The isolated viewer has no wiki bridges. Start the immersive session from a click inside it. The promise resolves when it closes. |
 
 ## Manual demo
 

@@ -56,10 +56,11 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
 - You MAY use the following features when available.
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
-  - Camera, microphone, screen sharing, screen wake lock and speaker selection for URL or blob playback
-  - Web Serial, WebUSB, WebHID, Web Bluetooth (BLE), Web MIDI and Web NFC
-  - Gamepads, vibration, Generic Sensors and geolocation
-  - Clipboard, Web Share and notifications
+  - Camera, microphone, screen sharing, speaker selection and Remote Playback
+  - Web Serial, WebUSB, WebHID, Web Bluetooth (including LE scans), Web MIDI and Web NFC
+  - Gamepads, vibration, Generic Sensors, motion, orientation and geolocation
+  - Inline WebXR and `window.openXR(html)` for a separately authorized immersive viewer
+  - Screen wake lock, clipboard, Web Share and notifications
   - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`
   - Downloads are permitted via `<a href="..." download>`
