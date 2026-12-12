@@ -1,5 +1,7 @@
 <template id="editor-profile-link-template">
-    <a v-if="handle" :href="'#/v?/mypage?/' + handle">{{ handle }}</a>
-    <span v-else-if="error || handle === null">Unknown editor</span>
-    <span v-else>Loading…</span>
+    <graffiti-actor-to-handle :actor="actor" v-slot="{ handle }">
+        <a v-if="handle" :href="'#/v?/mypage?/' + handle" :title="actor">{{ handle }}</a>
+        <span v-else-if="handle === undefined">Loading…</span>
+        <span v-else>{{ actor }}</span>
+    </graffiti-actor-to-handle>
 </template>
