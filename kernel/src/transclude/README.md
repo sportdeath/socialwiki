@@ -25,6 +25,7 @@ The element supports:
   `?version=media-id/example` as a specific version of the page named "example".
 - `srcdoc`: HTML for directly rendering a document by its source code. `srcdoc` is only used when
   `src` is absent.
+- `confirm-redirects`: offer to follow an outgoing navigation when it arrives without a recent interaction in the displayed frame. Relative query changes continue immediately. The default View and the Edit preview use this so the reader can stay on a redirecting page and edit it.
 - `query`: state passed to a page for a direct `srcdoc`, such as
   `query="?/mysubpage"`.
   When `src` is present query is not used as the query is implicitly contained in the

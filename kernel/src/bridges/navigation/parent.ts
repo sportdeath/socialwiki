@@ -20,6 +20,38 @@ export function installNavigationParent(
   let query: string | undefined;
   let route: string | undefined;
   let ready = false;
+  let redirectNotice: HTMLElement | undefined;
+  let dismissedRedirect = false;
+
+  function navigate(to: string) {
+    if (!to.startsWith("?")) {
+      redirectNotice?.remove();
+      redirectNotice = undefined;
+    }
+    dispatchNavigation(to, host, () => handleDefaultNavigation(host, to));
+  }
+
+  function offerRedirect(to: string) {
+    if (redirectNotice || dismissedRedirect) return;
+    const notice = document.createElement("aside");
+    notice.className = "redirect-notice";
+    const message = document.createElement("span");
+    message.setAttribute("role", "status");
+    message.textContent = `This page wants to open ${to}`;
+    const follow = document.createElement("button");
+    follow.textContent = "Follow redirect";
+    follow.onclick = () => navigate(to);
+    const stay = document.createElement("button");
+    stay.textContent = "Stay here";
+    stay.onclick = () => {
+      dismissedRedirect = true;
+      notice.remove();
+      redirectNotice = undefined;
+    };
+    notice.append(message, follow, stay);
+    host.shadowRoot?.append(notice);
+    redirectNotice = notice;
+  }
 
   const sendQuery = () => {
     if (!ready || query === undefined) return;
@@ -43,9 +75,14 @@ export function installNavigationParent(
       if (typeof to !== "string") return;
 
       event.preventDefault();
-      dispatchNavigation(to, host, () =>
-        handleDefaultNavigation(host, to),
-      );
+      // Relative queries update state inside the displayed document. Hold an
+      // outgoing redirect if the user hasn't just interacted with this frame.
+      if (host.hasAttribute("confirm-redirects") && !to.startsWith("?") &&
+          !(navigator.userActivation?.isActive && document.activeElement === host)) {
+        offerRedirect(to);
+      } else {
+        navigate(to);
+      }
       return;
     }
     if (event.type !== NAVIGATION_READY_EVENT) return;
@@ -59,6 +96,7 @@ export function installNavigationParent(
 
   return {
     destroy() {
+      redirectNotice?.remove();
       stopListening();
       stopRouteUpdates();
     },

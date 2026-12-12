@@ -392,6 +392,28 @@ it("handles navigation inside the navigation bridge", () => {
   parent.destroy();
 });
 
+it("holds an outgoing redirect while the page remains free to update its own query", () => {
+  const events = createEventBridge();
+  const host = document.createElement("sw-transclude");
+  const shadow = host.attachShadow({ mode: "open" });
+  host.setAttribute("confirm-redirects", "");
+  const parent = installNavigationParent(host, events.parent, createDocumentRouteState());
+  const onNavigate = vi.fn();
+  handleNavigation(onNavigate);
+  try {
+    events.child.emit(NAVIGATE_EVENT, { to: "#/v?/next" });
+    expect(onNavigate).not.toHaveBeenCalled();
+    events.child.emit(NAVIGATE_EVENT, { to: "?tab=posts" });
+    expect(onNavigate).toHaveBeenCalledWith("?tab=posts", host);
+    shadow.querySelector<HTMLButtonElement>("button")!.click();
+    expect(onNavigate).toHaveBeenCalledWith("#/v?/next", host);
+    expect(shadow.childElementCount).toBe(0);
+  } finally {
+    handleNavigation(undefined);
+    parent.destroy();
+  }
+});
+
 it("delivers a transclusion query without document-route context", () => {
   const events = createEventBridge();
   const emitted: Array<{ eventName: string; payload: unknown }> = [];

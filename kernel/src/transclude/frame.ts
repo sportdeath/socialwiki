@@ -49,6 +49,15 @@ export class TranscludeFrame {
     const style = document.createElement("style");
     style.textContent = `
       iframe { position: absolute; inset: 0; width: 100% !important; height: 100% !important; border: none; }
+      .redirect-notice {
+        position: absolute; inset: 0 0 auto; z-index: 2;
+        display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .5rem;
+        background: Canvas; color: CanvasText; border-bottom: 1px solid;
+        font: 1rem system-ui;
+      }
+      .redirect-notice span {
+        flex: 1 1 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
       :host {
         position: relative;
         display: block;
