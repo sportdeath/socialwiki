@@ -6,10 +6,7 @@ import {
 } from "@graffiti-garden/wrapper-vue";
 import type { TranscludeElement } from "../../../kernel/src/transclude/element";
 import { lensesUrl } from "../utils/locator";
-import {
-  siteStateSchema,
-  selectSiteVersion,
-} from "../utils/site-versions";
+import { selectSiteVersion, siteStateSchema } from "../utils/site-versions";
 import { useTrustContext } from "../utils/use-trust-context";
 import { siteChannels } from "../utils/site-channel";
 import {
