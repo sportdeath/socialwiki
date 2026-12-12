@@ -7,17 +7,12 @@
             :active-protection-trust-source="activeProtectionTrustSource"
         ></protection-notice>
         <p>
-            You can still edit this site. However, others may not see your
-            changes unless they mark <strong>you</strong> as a
-            <a :href="trustedEditorsRoute">trusted editor</a>
-            <em> or </em> one of their trusted editors endorses your changes.
+            You can still edit this site. Readers who honor this protection
+            will see your changes only if they trust you or someone they trust
+            endorses your version.
         </p>
         <p>
-            See this site's
-            <a :href="historyRoute">History</a>
-            and your
-            <a :href="trustedEditorsRoute">trusted editors</a>
-            for more information.
+            <a :href="historyRoute">View site history</a>
         </p>
         <footer>
             <button type="button" class="secondary" @click="cancel">
