@@ -2,7 +2,8 @@ import type { HostAdapter } from "../../shared";
 import { watchMediaDevices } from "./devices";
 import { createAudioEndpoint } from "./audio";
 import { createVideoSender } from "./video";
-import { displayConstraints, normalizeConstraints, serializeMediaError, trackInfo,
+import { serializeError } from "../errors";
+import { displayConstraints, normalizeConstraints, trackInfo,
   type MediaCommand, type MediaEvent } from "./shared";
 
 export function createMediaAdapter(native: MediaDevices | undefined = navigator.mediaDevices): HostAdapter {
@@ -46,7 +47,7 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
           const fail = (error: unknown) => {
             if (stopped) return;
             stop();
-            update({ type: "error", ...serializeMediaError(error) });
+            update({ type: "error", ...serializeError(error) });
           };
           const ended = (track: MediaStreamTrack) => {
             if (stopped) return;
@@ -111,7 +112,7 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
             try {
               await track.applyConstraints(command.constraints);
               return { track: trackInfo(track) };
-            } catch (error) { return { error: serializeMediaError(error) }; }
+            } catch (error) { return { error: serializeError(error) }; }
           } };
         },
       };

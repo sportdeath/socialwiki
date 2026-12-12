@@ -44,6 +44,7 @@ it("opens MIDI inputs on first use, forwards port changes and cancels scheduled 
   message([240, 1, 247]);
   expect(receive).toHaveBeenCalledOnce();
   expect([...receive.mock.calls[0][0].data]).toEqual([144, 60, 90]);
+  expect("canClear" in synth).toBe(false);
   synth.send([144, 60, 90], 100);
   expect(output.send).toHaveBeenCalledWith([144, 60, 90], 100);
   expect(() => synth.send([240, 1, 247])).toThrow(/exclusive/);

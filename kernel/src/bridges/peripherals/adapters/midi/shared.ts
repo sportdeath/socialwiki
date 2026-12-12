@@ -4,7 +4,7 @@ export type PortInfo = Pick<MIDIPort, "id" | "type" | "name" | "manufacturer" | 
 export type MidiUpdate =
   | { type: "access"; ports: PortInfo[]; sysex: boolean }
   | { type: "statechange"; port: PortInfo }
-  | { type: "midimessage"; id: string; data: Uint8Array; time: number };
+  | { type: "midimessage"; id: string; data: Uint8Array<ArrayBuffer>; time: number };
 
 export type MidiCommand = { type: MIDIPortType; id: string; method: "open" | "close" | "send" | "clear";
   data?: Uint8Array; time?: number };

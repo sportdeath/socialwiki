@@ -2,7 +2,8 @@ import type { PeripheralSession, PeripheralsService } from "../../shared";
 import { createAudioEndpoint, receiveAudio } from "./audio";
 import { createVideoReceiver } from "./video";
 import { createTrackGroup } from "./tracks";
-import { mediaException, mediaKinds, type MediaEvent, type MediaKind } from "./shared";
+import { restoreError } from "../errors";
+import { mediaKinds, type MediaEvent, type MediaKind } from "./shared";
 
 /** One authorized capture, with independent local audio and video transports. */
 export function captureMedia(service: Pick<PeripheralsService, "start">, constraints: MediaStreamConstraints,
@@ -48,7 +49,7 @@ export function captureMedia(service: Pick<PeripheralsService, "start">, constra
       if (constraints.audio) audio = createAudioEndpoint(finish);
       session = service.start({ source: [], capability: "media", method, args: [constraints] }, (event) => {
         if (closed) return;
-        if (event.type !== "data") { finish(event.type === "error" ? mediaException(event) : undefined); return; }
+        if (event.type !== "data") { finish(event.type === "error" ? restoreError(event) : undefined); return; }
         const signal = event.value as MediaEvent;
         if (signal.type === "captureTracks") {
           if (!signal.kinds.includes("audio")) { waiting.delete("audio"); audio?.stop(); audio = undefined; }

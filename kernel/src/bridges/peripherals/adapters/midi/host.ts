@@ -1,5 +1,5 @@
 import type { HostAdapter, PermissionRequirement } from "../../shared";
-import { serializeMediaError } from "../media/shared";
+import { serializeError } from "../errors";
 import { checkMessage, type MidiCommand, type MidiUpdate, type PortInfo } from "./shared";
 
 type Output = MIDIOutput & { clear?(): void };
@@ -32,7 +32,7 @@ export function createMidiAdapter(request = navigator.requestMIDIAccess?.bind(na
           }, { signal });
           const ports = [...access.inputs.values(), ...access.outputs.values()].map(describe);
           emit({ type: "access", ports, sysex: sysex && access.sysexEnabled });
-        }).catch(error => update({ type: "error", ...serializeMediaError(error) }));
+        }).catch(error => update({ type: "error", ...serializeError(error) }));
 
         const message = (event: MIDIMessageEvent) => {
           if (!event.data || (!(sysex && access?.sysexEnabled) && event.data.includes(0xf0))) return;
@@ -65,7 +65,7 @@ export function createMidiAdapter(request = navigator.requestMIDIAccess?.bind(na
             } else if (method === "clear" && type === "output") {
               (port as Output).clear?.();
             } else throw new TypeError("Invalid MIDI command.");
-            return describe(port);
+            return { state: port.state, connection: port.connection };
           },
           stop() {
             controller.abort();

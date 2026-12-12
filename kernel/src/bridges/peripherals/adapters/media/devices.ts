@@ -1,5 +1,5 @@
 import type { AdapterContext, PeripheralSession, PeripheralsService, PeripheralSink } from "../../shared";
-import { mediaException, serializeMediaError } from "./shared";
+import { restoreError, serializeError } from "../errors";
 
 type Device = MediaDeviceInfoJSON & { capabilities?: MediaTrackCapabilities };
 // lib.dom does not expose a named type for MediaDeviceInfo.toJSON().
@@ -35,7 +35,7 @@ export function watchMediaDevices(native: MediaDevices, context: AdapterContext,
       const encoded = JSON.stringify(values);
       if (!watch || previous !== encoded) { previous = encoded; update({ type: "data", value: values }); }
       if (!watch) update({ type: "end" });
-    }).catch((error) => { if (!stopped) update({ type: "error", ...serializeMediaError(error) }); });
+    }).catch((error) => { if (!stopped) update({ type: "error", ...serializeError(error) }); });
   };
   const unsubscribe = watch ? context.permissions.subscribe(refresh) : () => {};
   if (watch) native.addEventListener("devicechange", refresh);
@@ -51,7 +51,7 @@ export function createDeviceListing(service: Pick<PeripheralsService, "start">, 
     session = service.start({ source: [], capability: "media", method: watch ? "watchDevices" : "enumerateDevices", args: [] }, (event) => {
       if (event.type !== "data") {
         sessions.delete(session);
-        if (event.type === "error") fail(mediaException(event));
+        if (event.type === "error") fail(restoreError(event));
         return;
       }
       receive((event.value as Device[]).map(({ capabilities, ...info }) => ({ ...info, toJSON: () => ({ ...info }),

@@ -1,4 +1,5 @@
 import type { PeripheralsService } from "../../shared";
+import { eventAttribute, expose } from "../events";
 import { permissionNames } from "./shared";
 
 export function installPermissionsAdapter(service: PeripheralsService) {
@@ -12,13 +13,14 @@ export function installPermissionsAdapter(service: PeripheralsService) {
     value: (descriptor: PermissionDescriptor) => permissionNames.includes(descriptor?.name)
       && (descriptor.name !== "screen-wake-lock" || service.features.screenWakeLock) ? query(descriptor)
       : nativeQuery ? nativeQuery(descriptor) : Promise.reject(new TypeError("Unsupported permission name.")) });
-  Object.defineProperty(navigator, "permissions", { configurable: true, value: permissions });
+  expose(navigator, "permissions", permissions);
 }
 export function createPermissionQuery(service: Pick<PeripheralsService, "start">) {
   return (descriptor: PermissionDescriptor) => new Promise<PermissionStatus>((resolve, reject) => {
     let state: PermissionState = "prompt";
     let initialized = false;
-    const status = Object.assign(new EventTarget(), { onchange: null as PermissionStatus["onchange"] });
+    const status = new EventTarget();
+    eventAttribute(status, "change");
     Object.defineProperties(status, { state: { get: () => state }, name: { value: descriptor.name } });
     const session = service.start({ source: [], capability: "permissions", method: "query", args: [descriptor] }, (event) => {
       if (event.type !== "data") {
@@ -29,11 +31,7 @@ export function createPermissionQuery(service: Pick<PeripheralsService, "start">
       const changed = state !== next;
       state = next;
       if (!initialized) { initialized = true; resolve(status as PermissionStatus); }
-      else if (changed) {
-        const event = new Event("change");
-        status.dispatchEvent(event);
-        status.onchange?.call(status as PermissionStatus, event);
-      }
+      else if (changed) status.dispatchEvent(new Event("change"));
     });
     window.addEventListener("pagehide", () => { session.stop(); reject(new DOMException("Document closed.", "AbortError")); }, { once: true });
   });

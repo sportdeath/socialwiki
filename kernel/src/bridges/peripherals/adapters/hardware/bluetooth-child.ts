@@ -30,22 +30,25 @@ export function installGatt(device: EventTarget, id: string, call: (method: stri
   Object.defineProperties(device, { id: { value: id }, gatt: { value: server } });
   eventAttribute(device, "gattserverdisconnected");
 
-  function methods(target: object, kind: keyof typeof gattMethods, handle: number) {
-    for (const op of gattMethods[kind]) {
+  function installMethods(target: object, handle: number, supported: string[]) {
+    for (const op of supported) {
       Object.defineProperty(target, op, { value: async (...args: unknown[]) => {
         if (!connected) throw new DOMException("Connect to the device first.", "NetworkError");
         const result = await call("gatt", handle, op, ...args);
         if (op === "readValue") Reflect.set(target, "value", result);
         if (op === "startNotifications" || op === "stopNotifications") return target;
         if (!op.startsWith("get")) return result;
-        const describe = ({ handle, ...fields }: GattInfo) => {
+        const describe = ({ handle, kind, methods, ...fields }: GattInfo) => {
           const existing = cache.get(handle);
           if (existing) return existing;
-          const child = kind === "server" ? "service" : kind === "service" ? "characteristic" : "descriptor";
-          const parent = kind === "server" ? { device } : { [kind]: target, value: null };
-          const item = Object.assign(new EventTarget(), fields, parent);
-          if (child === "characteristic") eventAttribute(item, "characteristicvaluechanged");
-          methods(item, child, handle);
+          const item = Object.assign(new EventTarget(), fields);
+          if (kind === "service") Object.assign(item, { device });
+          if (kind === "characteristic") {
+            Object.assign(item, { service: target, value: null });
+            eventAttribute(item, "characteristicvaluechanged");
+          }
+          if (kind === "descriptor") Object.assign(item, { characteristic: target, value: null });
+          installMethods(item, handle, methods);
           cache.set(handle, item);
           return item;
         };
@@ -53,7 +56,7 @@ export function installGatt(device: EventTarget, id: string, call: (method: stri
       } });
     }
   }
-  methods(server, "server", 0);
+  installMethods(server, 0, gattMethods.server);
   return {
     disconnect,
     changed(handle: number, value: DataView) {

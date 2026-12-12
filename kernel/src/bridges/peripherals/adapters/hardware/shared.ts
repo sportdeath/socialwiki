@@ -9,10 +9,11 @@ export const deviceMethods: Record<HardwareKind, readonly string[]> = {
   bluetooth: ["connect", "disconnect", "gatt", "forget"],
 };
 export type DeviceState = Record<string, unknown>;
-export type DeviceDescription = { id: string; state: DeviceState };
+type DeviceInfo = { id: string; state: DeviceState };
+export type DeviceDescription = DeviceInfo & { methods: string[] };
 export type DeviceUpdate =
   | { type: "devices"; devices: DeviceDescription[] }
-  | { type: "connect" | "disconnect"; device: DeviceDescription }
+  | { type: "connect" | "disconnect"; device: DeviceInfo }
   | { type: "inputreport"; id: string; reportId: number; data: DataView }
   | { type: "gattserverdisconnected"; id: string }
   | { type: "characteristicvaluechanged"; id: string; handle: number; value: DataView }
@@ -21,13 +22,15 @@ export type DeviceUpdate =
 export type DeviceCommand = { id: string; seq: number; method: string; args: unknown[] };
 export type GattInfo = {
   handle: number;
+  kind: Exclude<keyof typeof gattMethods, "server">;
+  methods: string[];
   uuid: string;
   isPrimary?: boolean;
   properties?: Record<string, boolean>;
 };
 export const gattMethods = {
   server: ["getPrimaryService", "getPrimaryServices"],
-  service: ["getCharacteristic", "getCharacteristics"],
+  service: ["getCharacteristic", "getCharacteristics", "getIncludedService", "getIncludedServices"],
   characteristic: ["getDescriptor", "getDescriptors", "readValue", "writeValue",
     "writeValueWithResponse", "writeValueWithoutResponse", "startNotifications", "stopNotifications"],
   descriptor: ["readValue", "writeValue"],

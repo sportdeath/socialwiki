@@ -12,9 +12,11 @@ function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T
   const list = vi.fn(async () => [device]);
   const native = Object.assign(new EventTarget(), { requestDevice: pick, requestPort: pick, getPorts: list, getDevices: list });
   const host = createPeripheralsHost(new Map([[kind, createHardwareAdapter(kind, native)]]), permissions);
-  function scope(id: string) {
+  function scope(id: string, dispatch = (deliver: () => void) => deliver()) {
     const source = [{ id, name: id }];
-    const manager = createHardwareManager(kind, { ...host, start: (request, update) => host.start({ ...request, source }, update) });
+    const manager = createHardwareManager(kind, {
+      ...host, start: (request, update) => host.start({ ...request, source }, event => dispatch(() => update(event))),
+    });
     return manager as EventTarget & {
       requestPort(options?: object): Promise<T>;
       requestDevice(options: object): Promise<K extends "hid" ? T[] : T>;
@@ -27,6 +29,15 @@ function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T
 
 afterEach(() => window.dispatchEvent(new Event("pagehide")));
 
+it("can reconnect immediately when Bluetooth responses cross an asynchronous boundary", async () => {
+  const gatt = { async connect() { return this; }, disconnect() {} };
+  const { scope } = setup("bluetooth", Object.assign(new EventTarget(), { gatt }));
+  const device = await scope("meter", queueMicrotask).requestDevice({ acceptAllDevices: true });
+  const server = await device.gatt.connect();
+  server.disconnect();
+  await expect(server.connect()).resolves.toBe(server);
+});
+
 it("keeps GATT services scoped, delivers notifications and invalidates handles on disconnect", async () => {
   const data = new DataView(Uint8Array.of(90).buffer);
   const descriptor = { uuid: "label", readValue: async () => data };
@@ -35,7 +46,12 @@ it("keeps GATT services scoped, delivers notifications and invalidates handles o
     readValue: async () => data, writeValueWithResponse: vi.fn(async () => {}),
     getDescriptor: async () => descriptor, startNotifications: async () => {},
   });
-  const battery = { uuid: "battery", isPrimary: true, getCharacteristic: async () => characteristic };
+  const included = { uuid: "included", isPrimary: false };
+  const battery = {
+    uuid: "battery", isPrimary: true, getCharacteristic: async () => characteristic,
+    getIncludedServices: async () => [included, { uuid: "other" }],
+    getIncludedService: async (_uuid: string) => included,
+  };
   const gatt = {
     connected: false,
     async connect() { this.connected = true; return this; },
@@ -46,7 +62,7 @@ it("keeps GATT services scoped, delivers notifications and invalidates handles o
   const device = Object.assign(new EventTarget(), { name: "Meter", gatt });
   const { scope, permissions } = setup("bluetooth", device);
   const meter = scope("meter"), sibling = scope("other");
-  const selected = await meter.requestDevice({ filters: [{ services: ["battery"] }] });
+  const selected = await meter.requestDevice({ filters: [{ services: ["battery"] }], optionalServices: ["included"] });
   expect(await meter.getDevices()).toEqual([selected]);
   expect(await sibling.getDevices()).toEqual([]);
   const server = await selected.gatt.connect();
@@ -55,7 +71,10 @@ it("keeps GATT services scoped, delivers notifications and invalidates handles o
   await expect(server.getPrimaryService("other")).rejects.toMatchObject({ name: "SecurityError" });
   expect(gatt.getPrimaryService).not.toHaveBeenCalled();
   const service = await server.getPrimaryService("battery");
+  expect((await service.getIncludedServices()).map(item => item.uuid)).toEqual(["included"]);
+  await expect(service.getIncludedService("other")).rejects.toMatchObject({ name: "SecurityError" });
   const level = await service.getCharacteristic();
+  expect("writeValueWithoutResponse" in level).toBe(false);
   expect(level.properties.read).toBe(true);
   expect(await level.readValue()).toEqual(data);
   expect(await (await level.getDescriptor()).readValue()).toEqual(data);
@@ -123,6 +142,8 @@ it("serializes hardware ownership, delivers HID reports and releases the device 
   });
   const { scope, permissions } = setup("hid", hid);
   const [drawing] = await scope("drawing").requestDevice({ filters: [] });
+  expect("sendFeatureReport" in drawing).toBe(false);
+  expect("forget" in drawing).toBe(true);
   const [chat] = await scope("chat").requestDevice({ filters: [] });
   await drawing.open();
   await expect(chat.open()).rejects.toMatchObject({ name: "InvalidStateError" });

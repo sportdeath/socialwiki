@@ -4,7 +4,7 @@ type GattKind = keyof typeof gattMethods;
 type Attribute = { kind: GattKind; native: object };
 type Server = { connect(): Promise<unknown>; disconnect(): void; connected: boolean };
 type Connection = {
-  id: string; owner: object; ready: Promise<unknown>; release(): void;
+  id: string; owner: object; ready: Promise<unknown>; release(notify?: boolean): void;
   attributes: Map<number, Attribute>; handles: Map<EventTarget, number>; signal: AbortSignal;
 };
 const flags = ["broadcast", "read", "writeWithoutResponse", "write", "notify", "indicate",
@@ -48,24 +48,25 @@ export function createGattHost() {
         { id, method, args }: DeviceCommand) {
       const active = connections.get(device);
       if (active && active.owner !== owner) throw new DOMException("Bluetooth device is in use.", "InvalidStateError");
-      if (method === "disconnect") { active?.release(); return; }
+      // The caller already disconnected synchronously. An echo could undo a new connect().
+      if (method === "disconnect") { active?.release(false); return; }
       if (method === "connect") {
         if (active) { await active.ready; return; }
         const server = Reflect.get(device, "gatt") as Server;
         const controller = new AbortController();
         const { signal } = controller;
-        function disconnected() {
+        function disconnected(notify = true) {
           if (signal.aborted) return;
           controller.abort();
           connections.delete(device);
-          emit({ type: "gattserverdisconnected", id });
+          if (notify) emit({ type: "gattserverdisconnected", id });
         }
         const ready = server.connect();
-        device.addEventListener("gattserverdisconnected", disconnected, { signal });
+        device.addEventListener("gattserverdisconnected", () => disconnected(), { signal });
         const connection: Connection = {
           id, owner, signal, ready, attributes: new Map(), handles: new Map(),
-          release() {
-            disconnected();
+          release(notify) {
+            disconnected(notify);
             server.disconnect();
           },
         };
@@ -88,14 +89,15 @@ export function createGattHost() {
       }
       const { native, kind } = attribute;
       const allowed = grants.get(id)!;
-      if (kind === "server" && params[0] !== undefined && !allowed.has(serviceUUID(params[0]))) {
+      const serviceLookup = kind === "server" || op.startsWith("getIncludedService");
+      if (serviceLookup && params[0] !== undefined && !allowed.has(serviceUUID(params[0]))) {
         throw new DOMException("Select this service in requestDevice().", "SecurityError");
       }
       const result = await Reflect.get(native, op).apply(native, params);
       if (active.signal.aborted) throw new DOMException("Bluetooth disconnected.", "NetworkError");
       if (!op.startsWith("get")) return op === "readValue" ? result : undefined;
 
-      const child = kind === "server" ? "service" : kind === "service" ? "characteristic" : "descriptor";
+      const child = serviceLookup ? "service" : kind === "service" ? "characteristic" : "descriptor";
       const describe = (item: EventTarget): GattInfo => {
         const handle = active.handles.get(item) ?? ++next;
         if (!active.handles.has(item)) {
@@ -107,7 +109,8 @@ export function createGattHost() {
             }, { signal: active.signal });
           }
         }
-        const info: GattInfo = { handle, uuid: Reflect.get(item, "uuid") };
+        const methods = gattMethods[child].filter(method => typeof Reflect.get(item, method) === "function");
+        const info: GattInfo = { handle, kind: child, methods, uuid: Reflect.get(item, "uuid") };
         if (child === "service") info.isPrimary = Reflect.get(item, "isPrimary");
         if (child === "characteristic") {
           const properties = Reflect.get(item, "properties");

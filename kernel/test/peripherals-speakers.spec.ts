@@ -44,6 +44,7 @@ it("scopes selected speaker IDs, allows one-time selection and revokes the activ
   permissions.revoke({ source, capability: "speaker-selection" });
   expect(stop).toHaveBeenCalledTimes(1);
   expect(updates).toHaveBeenLastCalledWith(expect.objectContaining({ type: "error", name: "NotAllowedError" }));
+  expect(() => adapter.prepare("play", [deviceId], context)).toThrow("Choose this speaker first");
   control.abort();
 });
 

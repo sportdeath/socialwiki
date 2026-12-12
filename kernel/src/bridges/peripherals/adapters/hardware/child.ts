@@ -1,8 +1,8 @@
 import type { PeripheralSession, PeripheralsService } from "../../shared";
-import { mediaException } from "../media/shared";
+import { restoreError } from "../errors";
 import { eventAttribute, expose } from "../events";
 import { installGatt } from "./bluetooth-child";
-import { deviceMethods, listMethod, pickMethod, type DeviceDescription, type DeviceUpdate, type HardwareKind } from "./shared";
+import { listMethod, pickMethod, type DeviceDescription, type DeviceUpdate, type HardwareKind } from "./shared";
 
 export function createHardwareManager(kind: HardwareKind, service: PeripheralsService) {
   const manager = new EventTarget();
@@ -35,7 +35,7 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
         sessions.delete(end);
         session?.stop(); reject(error);
       }
-      function device({ id, state }: DeviceDescription) {
+      function device({ id, state, methods }: DeviceDescription) {
         const existing = known.get(id);
         if (existing) return existing;
         const target = new EventTarget();
@@ -70,7 +70,7 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
           return reply.value;
         }
         if (kind === "bluetooth") servers.set(id, installGatt(target, id, call));
-        for (const method of kind === "bluetooth" ? ["forget"] : deviceMethods[kind]) {
+        for (const method of methods) {
           Object.defineProperty(target, method, { value: (...args: unknown[]) => call(method, ...args) });
         }
         owned.add(id); known.set(id, target);
@@ -78,7 +78,7 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
       }
       sessions.add(end);
       session = service.start({ source: [], capability: kind, method, args }, event => {
-        if (event.type !== "data") { end(event.type === "error" ? mediaException(event) : undefined); return; }
+        if (event.type !== "data") { end(event.type === "error" ? restoreError(event) : undefined); return; }
         const value = event.value as DeviceUpdate;
         if (value.type === "devices") {
           const items = value.devices.map(device);
@@ -87,7 +87,7 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
         } else if (value.type === "result") {
           const callback = pending.get(value.seq);
           pending.delete(value.seq);
-          if (value.error) callback?.reject(mediaException(value.error));
+          if (value.error) callback?.reject(restoreError(value.error));
           else callback?.resolve(value);
         } else if (value.type === "inputreport") {
           const target = known.get(value.id);
@@ -113,7 +113,7 @@ export function createHardwareManager(kind: HardwareKind, service: PeripheralsSe
     Object.defineProperty(manager, "getAvailability", { value: () => new Promise((resolve, reject) => {
       service.start({ source: [], capability: kind, method: "getAvailability", args: [] }, event => {
         if (event.type === "data") resolve(event.value);
-        if (event.type === "error") reject(mediaException(event));
+        if (event.type === "error") reject(restoreError(event));
       });
     }) });
   }

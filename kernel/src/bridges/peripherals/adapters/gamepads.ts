@@ -1,6 +1,6 @@
 import type { HostAdapter, PeripheralSession, PeripheralsService } from "../shared";
 import { expose } from "./events";
-import { serializeMediaError } from "./media/shared";
+import { serializeError } from "./errors";
 
 type Snapshot = Omit<Gamepad, "vibrationActuator"> & { effects?: string[] };
 type Rumble = { index: number; effect?: GamepadHapticEffectType; params?: GamepadEffectParameters };
@@ -8,7 +8,7 @@ type Rumble = { index: number; effect?: GamepadHapticEffectType; params?: Gamepa
 function snapshot(pad: Gamepad): Snapshot {
   const { axes, buttons, connected, id, index, mapping, timestamp, vibrationActuator } = pad;
   const effects = (vibrationActuator as GamepadHapticActuator & { effects?: string[] })?.effects;
-  return { id, index, mapping, connected, timestamp: performance.timeOrigin + timestamp,
+  return { id, index, mapping, connected, timestamp: timestamp ? performance.timeOrigin + timestamp : 0,
     axes: [...axes], buttons: buttons.map(({ pressed, touched, value }) => ({ pressed, touched, value })),
     effects: vibrationActuator ? [...(effects ?? ["dual-rumble"])] : undefined };
 }
@@ -37,7 +37,7 @@ export function createGamepadAdapter(read = navigator.getGamepads?.bind(navigato
                 : !previous[i])) return;
             previous = pads.map(pad => pad && snapshot(pad));
             update({ type: "data", value: previous });
-          } catch (error) { update({ type: "error", ...serializeMediaError(error) }); }
+          } catch (error) { update({ type: "error", ...serializeError(error) }); }
         }
         window.addEventListener("gamepadconnected", sample, { signal });
         window.addEventListener("gamepaddisconnected", sample, { signal });
@@ -76,7 +76,7 @@ export function createGamepadAdapter(read = navigator.getGamepads?.bind(navigato
 }
 
 export function gamepadReader(service: PeripheralsService, target = window) {
-  let pads: (object | null)[] = [];
+  let pads: (Snapshot | null)[] = [];
   let session: PeripheralSession | undefined;
   const notify = (type: string, gamepad: object) => target.dispatchEvent(Object.assign(new Event(type), { gamepad }));
   function receive(snapshots: (Snapshot | null)[]) {
@@ -84,18 +84,19 @@ export function gamepadReader(service: PeripheralsService, target = window) {
     const added: object[] = [];
     pads = snapshots.map((info, index) => {
       if (!info) return null;
-      const { effects, timestamp, ...data } = info;
-      let pad = before[index] as Gamepad | null;
+      const { effects, ...data } = info;
+      if (data.timestamp) data.timestamp -= performance.timeOrigin;
+      let pad = before[index];
       if (!pad || pad.id !== info.id) {
         const play = (effect?: GamepadHapticEffectType, params?: GamepadEffectParameters) => {
           if (pads[index] !== pad) return Promise.reject(new DOMException("Controller disconnected.", "InvalidStateError"));
           return session!.send!({ index, effect, params } satisfies Rumble);
         };
-        const vibrationActuator = effects && { type: "dual-rumble", effects, playEffect: play, reset: () => play() };
-        pad = { ...data, vibrationActuator } as unknown as Gamepad;
+        const vibrationActuator = effects ? { type: "dual-rumble", effects, playEffect: play, reset: () => play() } : null;
+        pad = Object.assign(data, { vibrationActuator });
         added.push(pad);
-      }
-      return Object.assign(pad, data, { timestamp: timestamp - performance.timeOrigin });
+      } else Object.assign(pad, data);
+      return pad;
     });
     before.forEach((pad, index) => {
       if (pad && pad !== pads[index]) notify("gamepaddisconnected", Object.assign(pad, { connected: false }));

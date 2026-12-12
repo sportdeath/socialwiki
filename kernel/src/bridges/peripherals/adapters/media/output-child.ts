@@ -1,6 +1,6 @@
 import type { PeripheralSession, PeripheralsService } from "../../shared";
 import { createAudioEndpoint } from "./audio";
-import { mediaException } from "./shared";
+import { restoreError } from "../errors";
 
 export function installAudioOutput(service: PeripheralsService, devices: EventTarget) {
   const selected = new Map<string, MediaDeviceInfo>();
@@ -19,7 +19,7 @@ export function installAudioOutput(service: PeripheralsService, devices: EventTa
       };
       const session = service.start({ source: [], capability: "audio-output", method: "select", args: [options.deviceId ?? ""] }, event => {
         if (event.type !== "data") {
-          if (event.type === "error") reject(mediaException(event));
+          if (event.type === "error") reject(restoreError(event));
           stop();
           return;
         }
@@ -74,7 +74,7 @@ export function installAudioOutput(service: PeripheralsService, devices: EventTa
         };
         session = service.start({ source: [], capability: "audio-output", method: "play", args: [id] }, event => {
           if (event.type !== "data") {
-            if (event.type === "error") reject(mediaException(event));
+            if (event.type === "error") reject(restoreError(event));
             stop(); return;
           }
           port = event.value as MessagePort;

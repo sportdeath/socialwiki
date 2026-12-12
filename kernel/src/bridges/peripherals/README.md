@@ -310,8 +310,9 @@ try {
 }
 ```
 
-The adapter supports primary services, characteristics, descriptors, reads,
-writes, notifications and disconnect events. Reacquire attributes after
+The adapter supports primary and included services, characteristics,
+descriptors, reads, writes, notifications and disconnect events. Only methods
+the browser supports appear on each attribute. Reacquire attributes after
 reconnecting. `getDevices()` and `getAvailability()` depend on browser support.
 Advertisement scanning and Bluetooth Classic are outside this adapter.
 

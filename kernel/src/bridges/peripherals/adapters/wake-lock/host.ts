@@ -1,4 +1,5 @@
 import type { HostAdapter } from "../../shared";
+import { serializeError } from "../errors";
 
 export function createWakeLockAdapter(native: WakeLock | undefined = navigator.wakeLock): HostAdapter {
   return {
@@ -21,7 +22,7 @@ export function createWakeLockAdapter(native: WakeLock | undefined = navigator.w
             lock.addEventListener("release", ended, { once: true });
             update({ type: "data", value: "acquired" });
           }).catch(error => {
-            if (!stopped) update({ type: "error", name: error.name, message: error.message });
+            if (!stopped) update({ type: "error", ...serializeError(error) });
           });
           return {
             async send(command) {

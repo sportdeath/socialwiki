@@ -1,6 +1,6 @@
 import type { PeripheralsService } from "../../shared";
 import { eventAttribute, expose } from "../events";
-import { mediaException } from "../media/shared";
+import { restoreError } from "../errors";
 import type { NativeRecord, TagRecord, TagUpdate } from "./shared";
 
 function record({ children, ...fields }: TagRecord): NativeRecord {
@@ -19,11 +19,6 @@ export function readerClass(service: PeripheralsService): new () => EventTarget 
 } {
   class NDEFReader extends EventTarget {
     #scanning = false;
-    constructor() {
-      super();
-      eventAttribute(this, "reading");
-      eventAttribute(this, "readingerror");
-    }
     async scan(options: Options = {}) {
       if (this.#scanning) throw new DOMException("Already scanning.", "InvalidStateError");
       return this.#request("scan", [], options);
@@ -48,7 +43,7 @@ export function readerClass(service: PeripheralsService): new () => EventTarget 
         const session = service.start({ source: [], capability: "nfc", method, args }, event => {
           if (event.type !== "data") {
             finish();
-            if (event.type === "error") reject(mediaException(event));
+            if (event.type === "error") reject(restoreError(event));
             return;
           }
           const value = event.value as TagUpdate;
@@ -64,6 +59,8 @@ export function readerClass(service: PeripheralsService): new () => EventTarget 
       });
     }
     static {
+      eventAttribute(this.prototype, "reading");
+      eventAttribute(this.prototype, "readingerror");
       if (service.features.nfcLock) {
         expose(this.prototype, "makeReadOnly", function (this: NDEFReader, options: Options = {}) {
           return this.#request("makeReadOnly", [], options);

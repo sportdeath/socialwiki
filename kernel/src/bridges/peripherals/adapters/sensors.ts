@@ -1,5 +1,5 @@
 import type { HostAdapter, PeripheralSession, PeripheralsService } from "../shared";
-import { mediaException, serializeMediaError } from "./media/shared";
+import { restoreError, serializeError } from "./errors";
 import { eventAttribute, expose } from "./events";
 
 const axes = ["x", "y", "z"];
@@ -20,8 +20,8 @@ type Options = { frequency?: number; referenceFrame?: string };
 type NativeSensor = EventTarget & {
   timestamp: number | null; start(): void; stop(): void; populateMatrix?(target: Float64Array): void;
 };
-type SensorUpdate = { type: "activate" } |
-  { type: "reading"; time: number; fields: Record<string, unknown>; matrix?: Float64Array };
+type Reading = { type: "reading"; time: number; fields: Record<string, unknown>; matrix?: Float64Array };
+type SensorUpdate = { type: "activate" } | Reading;
 
 export function createSensorAdapter(native: object = window): HostAdapter {
   const supported = Object.keys(sensors).filter(name => typeof Reflect.get(native, name) === "function");
@@ -51,11 +51,11 @@ export function createSensorAdapter(native: object = window): HostAdapter {
               emit({ type: "reading", time: performance.timeOrigin + sensor.timestamp, fields: values, matrix });
             }, { signal });
             sensor.addEventListener("error", event => {
-              update({ type: "error", ...serializeMediaError((event as Event & { error: Error }).error) });
+              update({ type: "error", ...serializeError((event as Event & { error: Error }).error) });
             }, { signal });
             sensor.start();
           } catch (error) {
-            update({ type: "error", ...serializeMediaError(error) });
+            update({ type: "error", ...serializeError(error) });
           }
           return { stop() { controller.abort(); sensor?.stop(); } };
         },
@@ -65,54 +65,58 @@ export function createSensorAdapter(native: object = window): HostAdapter {
 }
 
 export function sensorClass(name: SensorName, service: PeripheralsService): new (options?: Options) => EventTarget & {
-  start(): void; stop(): void; activated: boolean; hasReading: boolean; timestamp: number | null;
+  start(): void; stop(): void; readonly activated: boolean; readonly hasReading: boolean; readonly timestamp: number | null;
 } {
   const fields = sensors[name].fields;
   return class Sensor extends EventTarget {
-    activated = false;
-    hasReading = false;
-    timestamp: number | null = null;
-    private session?: PeripheralSession;
-    private matrix?: Float64Array;
-    private hide = () => this.stop();
-    constructor(private options: Options = {}) {
+    #activated = false;
+    #reading?: Reading;
+    #session?: PeripheralSession;
+    #options: Options;
+    #hide = () => this.stop();
+    constructor({ frequency, referenceFrame }: Options = {}) {
       super();
-      for (const key of fields) Reflect.set(this, key, null);
-      for (const type of ["reading", "activate", "error"]) eventAttribute(this, type);
-      if (fields.includes("quaternion")) expose(this, "populateMatrix", (target: Float32Array | Float64Array | DOMMatrix) => {
-        if (!this.matrix) throw new DOMException("No orientation reading.", "NotReadableError");
-        if (ArrayBuffer.isView(target)) target.set(this.matrix);
-        else target.setMatrixValue("matrix3d(" + this.matrix.join(",") + ")");
+      this.#options = { frequency, referenceFrame };
+    }
+    get activated() { return this.#activated; }
+    get hasReading() { return !!this.#reading; }
+    get timestamp() { return this.#reading ? this.#reading.time - performance.timeOrigin : null; }
+    static {
+      for (const type of ["reading", "activate", "error"]) eventAttribute(this.prototype, type);
+      for (const key of fields) Object.defineProperty(this.prototype, key, {
+        configurable: true, enumerable: true,
+        get(this: Sensor) { return this.#reading?.fields[key] ?? null; },
+      });
+      if (fields.includes("quaternion")) expose(this.prototype, "populateMatrix", function (
+        this: Sensor, target: Float32Array | Float64Array | DOMMatrix
+      ) {
+        const matrix = this.#reading?.matrix;
+        if (!matrix) throw new DOMException("No orientation reading.", "NotReadableError");
+        if (ArrayBuffer.isView(target)) target.set(matrix);
+        else target.setMatrixValue("matrix3d(" + matrix.join(",") + ")");
       });
     }
     start() {
-      if (this.session) return;
-      window.addEventListener("pagehide", this.hide);
-      this.session = service.start({ source: [], capability: "sensor", method: name, args: [this.options] }, event => {
+      if (this.#session) return;
+      window.addEventListener("pagehide", this.#hide);
+      this.#session = service.start({ source: [], capability: "sensor", method: name, args: [this.#options] }, event => {
         if (event.type !== "data") {
           this.stop();
-          if (event.type === "error") this.dispatchEvent(Object.assign(new Event("error"), { error: mediaException(event) }));
+          if (event.type === "error") this.dispatchEvent(Object.assign(new Event("error"), { error: restoreError(event) }));
           return;
         }
         const value = event.value as SensorUpdate;
-        if (value.type === "activate") this.activated = true;
-        else {
-          this.timestamp = value.time - performance.timeOrigin;
-          this.hasReading = true;
-          this.matrix = value.matrix;
-          Object.assign(this, value.fields);
-        }
+        if (value.type === "activate") this.#activated = true;
+        else this.#reading = value;
         this.dispatchEvent(new Event(value.type));
       });
     }
     stop() {
-      window.removeEventListener("pagehide", this.hide);
-      this.session?.stop();
-      this.session = undefined;
-      this.activated = this.hasReading = false;
-      this.timestamp = null;
-      this.matrix = undefined;
-      for (const key of fields) Reflect.set(this, key, null);
+      window.removeEventListener("pagehide", this.#hide);
+      this.#session?.stop();
+      this.#session = undefined;
+      this.#activated = false;
+      this.#reading = undefined;
     }
   };
 }

@@ -1,18 +1,19 @@
 import type { PeripheralsService } from "../../shared";
 import { eventAttribute, expose } from "../events";
-import { mediaException } from "../media/shared";
+import { restoreError } from "../errors";
 import { checkMessage, type MidiCommand, type MidiUpdate, type PortInfo } from "./shared";
 
 export function requestMidi(service: PeripheralsService, options: MIDIOptions = {}) {
   return new Promise<MIDIAccess>((resolve, reject) => {
-    const inputs = new Map<string, MIDIInput>();
-    const outputs = new Map<string, MIDIOutput>();
-    const known = new Map<string, EventTarget & PortInfo>();
+    type Port = EventTarget & Omit<PortInfo, "canClear">;
+    const inputs = new Map<string, Port>();
+    const outputs = new Map<string, Port>();
+    const known = new Map<string, Port>();
     const access = Object.assign(new EventTarget(), { inputs, outputs, sysexEnabled: false });
     eventAttribute(access, "statechange");
     let stopped = false;
 
-    function describe(info: PortInfo) {
+    function describe({ canClear, ...info }: PortInfo) {
       const { id, type } = info;
       const key = type + id;
       const existing = known.get(key);
@@ -44,7 +45,7 @@ export function requestMidi(service: PeripheralsService, options: MIDIOptions = 
           const time = timestamp ? performance.timeOrigin + timestamp : 0;
           void call("send", data, time).catch(() => {});
         });
-        if (info.canClear) expose(port, "clear", () => { void call("clear").catch(() => {}); });
+        if (canClear) expose(port, "clear", () => { void call("clear").catch(() => {}); });
       }
       known.set(key, port);
       return port;
@@ -54,9 +55,9 @@ export function requestMidi(service: PeripheralsService, options: MIDIOptions = 
     }
     function track(info: PortInfo) {
       const port = describe(info);
-      if (info.state === "disconnected") (info.type === "input" ? inputs : outputs).delete(info.id);
-      else if (info.type === "input") inputs.set(info.id, port as unknown as MIDIInput);
-      else outputs.set(info.id, port as unknown as MIDIOutput);
+      const ports = info.type === "input" ? inputs : outputs;
+      if (info.state === "disconnected") ports.delete(info.id);
+      else ports.set(info.id, port);
       return port;
     }
     function end(error: Error = new DOMException("MIDI access ended.", "AbortError")) {
@@ -73,7 +74,7 @@ export function requestMidi(service: PeripheralsService, options: MIDIOptions = 
     }
     const hide = () => end();
     const session = service.start({ source: [], capability: "midi", method: "requestMIDIAccess", args: [options] }, event => {
-      if (event.type !== "data") return end(event.type === "error" ? mediaException(event) : undefined);
+      if (event.type !== "data") return end(event.type === "error" ? restoreError(event) : undefined);
       const value = event.value as MidiUpdate;
       if (value.type === "access") {
         access.sysexEnabled = value.sysex;
@@ -82,7 +83,9 @@ export function requestMidi(service: PeripheralsService, options: MIDIOptions = 
       } else if (value.type === "statechange") {
         change(track(value.port));
       } else {
-        const message = Object.assign(new Event("midimessage"), { data: value.data });
+        const message = typeof MIDIMessageEvent === "function"
+          ? new MIDIMessageEvent("midimessage", { data: value.data })
+          : Object.assign(new Event("midimessage"), { data: value.data });
         Object.defineProperty(message, "timeStamp", { value: value.time - performance.timeOrigin });
         inputs.get(value.id)?.dispatchEvent(message);
       }

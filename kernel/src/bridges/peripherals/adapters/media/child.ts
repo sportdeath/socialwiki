@@ -1,4 +1,5 @@
 import type { PeripheralsService } from "../../shared";
+import { eventAttribute } from "../events";
 import { createDeviceListing } from "./devices";
 import { installAudioOutput } from "./output-child";
 import { captureMedia } from "./capture";
@@ -22,14 +23,7 @@ export function installMediaAdapter(service: PeripheralsService) {
       if (type === "devicechange") listing.watch();
       add(type, callback, options);
     };
-    let onchange: EventListener | null = null;
-    Object.defineProperty(devices, "ondevicechange", { configurable: true,
-      get: () => onchange,
-      set(value: EventListener | null) {
-        if (onchange) devices.removeEventListener("devicechange", onchange);
-        onchange = typeof value === "function" ? value : null;
-        if (onchange) devices.addEventListener("devicechange", onchange);
-      } });
+    eventAttribute(devices, "devicechange");
   }
   if (service.features.media) Object.defineProperty(devices, "getUserMedia", { configurable: true, writable: true,
     value: createGetUserMedia(service) });

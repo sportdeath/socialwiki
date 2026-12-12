@@ -1,17 +1,13 @@
 import type { PeripheralsService } from "../../shared";
+import { eventAttribute, expose } from "../events";
 
 class ScreenLock extends EventTarget {
   #released = false;
   #releaseRequest?: Promise<void>;
-  #onrelease: WakeLockSentinel["onrelease"] = null;
+  declare onrelease: WakeLockSentinel["onrelease"];
   get type() { return "screen" as const; }
   get released() { return this.#released; }
-  get onrelease() { return this.#onrelease; }
-  set onrelease(handler: WakeLockSentinel["onrelease"]) {
-    if (this.#onrelease) this.removeEventListener("release", this.#onrelease);
-    this.#onrelease = handler;
-    if (handler) this.addEventListener("release", handler);
-  }
+  static { eventAttribute(this.prototype, "release"); }
 
   constructor(private releaseNative: () => Promise<void>) { super(); }
   async release() {
@@ -65,8 +61,5 @@ export function installWakeLockAdapter(service: PeripheralsService) {
       });
     },
   };
-  const descriptor = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
-  if (!descriptor || descriptor.configurable) {
-    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: wakeLock });
-  }
+  expose(navigator, "wakeLock", wakeLock);
 }

@@ -38,12 +38,29 @@ it("asks for all underlying sensors and clears readings when a single grant is r
   expect(hardware!.options).toMatchObject({ frequency: 10 });
   expect(sensor).toMatchObject({ activated: true, hasReading: true, timestamp: 12, quaternion: [1, 0, 0, 0] });
   const matrix = new Float32Array(16);
-  Reflect.get(sensor, "populateMatrix")(matrix);
+  Reflect.get(sensor, "populateMatrix").call(sensor, matrix);
   expect(matrix[0]).toBe(42);
   revoke("gyroscope");
   expect(hardware!.stop).toHaveBeenCalledOnce();
   expect(error.mock.calls[0][0].error.name).toBe("NotAllowedError");
   expect(sensor).toMatchObject({ activated: false, hasReading: false, timestamp: null, quaternion: null });
+});
+
+it("exposes read-only sensor fields and independent event handlers on the prototype", () => {
+  const { service } = setup("sensor", createSensorAdapter({ Gyroscope: vi.fn() }));
+  const Gyroscope = sensorClass("Gyroscope", service);
+  const first = new Gyroscope(), second = new Gyroscope();
+  expect("x" in Gyroscope.prototype).toBe(true);
+  expect("onreading" in Gyroscope.prototype).toBe(true);
+  expect("populateMatrix" in Gyroscope.prototype).toBe(false);
+  expect(Reflect.set(first, "x", 42)).toBe(false);
+  const calls: string[] = [];
+  Reflect.set(first, "onreading", () => calls.push("old"));
+  first.addEventListener("reading", () => calls.push("listener"));
+  Reflect.set(first, "onreading", () => calls.push("new"));
+  expect(Reflect.get(second, "onreading")).toBeNull();
+  first.dispatchEvent(new Event("reading"));
+  expect(calls).toEqual(["new", "listener"]);
 });
 
 it("never creates sensors after a denied request and rejects unrelated constructors", async () => {
@@ -62,7 +79,7 @@ it("never creates sensors after a denied request and rejects unrelated construct
 
 it("polls scoped gamepads synchronously, forwards rumble and releases active motors", async () => {
   const motor = { playEffect: vi.fn(async () => new Promise(() => {})), reset: vi.fn(async () => "complete") };
-  const device = { id: "Gamepad", index: 0, connected: true, timestamp: 1, mapping: "standard",
+  const device = { id: "Gamepad", index: 0, connected: true, timestamp: 0, mapping: "standard",
     buttons: [{ pressed: true, touched: true, value: 1 }], axes: [0.5], vibrationActuator: motor };
   const read = vi.fn(() => [device as unknown as Gamepad, null]);
   const { service, revoke } = setup("gamepad", createGamepadAdapter(read));
@@ -74,6 +91,7 @@ it("polls scoped gamepads synchronously, forwards rumble and releases active mot
   expect(read).not.toHaveBeenCalled();
   await connected;
   const first = poll()[0] as Gamepad;
+  expect(first.timestamp).toBe(0);
   expect(first.buttons[0].pressed).toBe(true);
   expect(poll()[1]).toBe(null);
   device.axes[0] = 0.75;

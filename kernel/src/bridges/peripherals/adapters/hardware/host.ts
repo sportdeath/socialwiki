@@ -1,6 +1,6 @@
 import { permissionKey } from "../../permissions";
 import type { HostAdapter } from "../../shared";
-import { serializeMediaError } from "../media/shared";
+import { serializeError } from "../errors";
 import { describeDevice, transferResult } from "./describe";
 import { createGattHost } from "./bluetooth-host";
 import { deviceMethods, listMethod, pickMethod, type DeviceCommand, type DeviceUpdate, type HardwareKind } from "./shared";
@@ -27,7 +27,7 @@ export function createHardwareAdapter(kind: HardwareKind,
           void native.getAvailability().then(available => {
             update({ type: "data", value: !!available });
             update({ type: "end" });
-          }).catch(error => update({ type: "error", ...serializeMediaError(error) }));
+          }).catch(error => update({ type: "error", ...serializeError(error) }));
           return { stop() {} };
         } };
       }
@@ -88,7 +88,10 @@ export function createHardwareAdapter(kind: HardwareKind,
                 emit({ type: "inputreport", id, reportId: report.reportId, data: report.data });
               }, { signal: listeners.signal });
             }
-            return { id, state: describeDevice(kind, device) };
+            // forget() belongs to the wiki scope. All other device methods need native support.
+            const methods = deviceMethods[kind].filter(method =>
+              method === "forget" || (kind !== "bluetooth" && typeof Reflect.get(device, method) === "function"));
+            return { id, methods, state: describeDevice(kind, device) };
           }
           void (async () => {
             const result = !visible ? [] : await native[method](...args);
@@ -106,7 +109,7 @@ export function createHardwareAdapter(kind: HardwareKind,
                 if (id && devices.has(id)) emit({ type, device: { id, state: describeDevice(kind, device) } });
               }, { signal: listeners.signal });
             }
-          })().catch(error => { if (!stopped) update({ type: "error", ...serializeMediaError(error) }); });
+          })().catch(error => { if (!stopped) update({ type: "error", ...serializeError(error) }); });
 
           async function execute({ id, seq, method, args }: DeviceCommand) {
             const device = devices.get(id);
@@ -164,7 +167,7 @@ export function createHardwareAdapter(kind: HardwareKind,
               const command = message as DeviceCommand;
               if (stopped || !command || !Number.isSafeInteger(command.seq) || !Array.isArray(command.args)
                   || !deviceMethods[kind].includes(command.method)) throw new TypeError("Invalid device operation.");
-              void execute(command).catch(error => emit({ type: "result", seq: command.seq, error: serializeMediaError(error) }));
+              void execute(command).catch(error => emit({ type: "result", seq: command.seq, error: serializeError(error) }));
             },
             stop() {
               stopped = true;

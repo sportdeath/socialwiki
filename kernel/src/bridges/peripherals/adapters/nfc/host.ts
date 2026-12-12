@@ -1,5 +1,5 @@
 import type { HostAdapter } from "../../shared";
-import { serializeMediaError } from "../media/shared";
+import { serializeError } from "../errors";
 import type { NativeReader, NativeRecord, TagRecord, TagUpdate } from "./shared";
 
 function describe(record: NativeRecord): TagRecord {
@@ -43,7 +43,7 @@ export function createNfcAdapter(Reader: (new () => NativeReader) | undefined = 
           emit({ type: "ready" });
           if (method !== "scan") update({ type: "end" });
         })().catch(error => {
-          if (!signal.aborted) update({ type: "error", ...serializeMediaError(error) });
+          if (!signal.aborted) update({ type: "error", ...serializeError(error) });
         });
         return { stop: () => controller.abort() };
       } };

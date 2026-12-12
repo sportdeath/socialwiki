@@ -1,7 +1,8 @@
 import type { HostAdapter } from "../../shared";
 import { permissionKey } from "../../permissions";
 import { createAudioEndpoint } from "./audio";
-import { serializeMediaError } from "./shared";
+import { serializeError } from "../errors";
+
 type OutputDevices = MediaDevices & { selectAudioOutput?(options?: { deviceId?: string }): Promise<MediaDeviceInfo> };
 
 async function chooseOutput(native: OutputDevices, signal: AbortSignal, previous?: string) {
@@ -30,17 +31,16 @@ async function chooseOutput(native: OutputDevices, signal: AbortSignal, previous
 export function createOutputAdapter(native: OutputDevices | undefined = navigator.mediaDevices): HostAdapter {
   const supported = !!native && (typeof native.selectAudioOutput === "function" || !!native.enumerateDevices)
     && typeof HTMLMediaElement.prototype.setSinkId === "function" && typeof AudioWorkletNode === "function";
-  const choices = new Map<string, Map<string, string>>();
+  const choices = new Map<string, { scope: string; deviceId: string; uses: number }>();
   return {
     features: { audioOutput: supported },
     prepare(method, args, context) {
       if (!supported || !native || !context || !["select", "play"].includes(method) || args.length !== 1 || typeof args[0] !== "string") {
         throw new TypeError("Unknown speaker operation.");
       }
-      const key = permissionKey({ source: context.source, capability: "speaker-selection" });
-      const selected = choices.get(key) ?? new Map<string, string>();
-      choices.set(key, selected);
-      const deviceId = selected.get(args[0]);
+      const scope = permissionKey({ source: context.source, capability: "speaker-selection" });
+      const previous = choices.get(args[0]);
+      const deviceId = previous?.scope === scope ? previous.deviceId : undefined;
       if (method === "play" && deviceId === undefined) throw new DOMException("Choose this speaker first.", "NotAllowedError");
       return { permissions: [{ capability: "speaker-selection", label: "audio output",
         needsActivation: method === "select", reuseActive: method === "play" }], start(update) {
@@ -49,15 +49,20 @@ export function createOutputAdapter(native: OutputDevices | undefined = navigato
         let audio: ReturnType<typeof createAudioEndpoint> | undefined;
         let player: HTMLAudioElement | undefined;
         let wire: MessagePort | undefined;
-        const fail = (error: unknown) => { if (!signal.aborted) update({ type: "error", ...serializeMediaError(error) }); };
+        const fail = (error: unknown) => { if (!signal.aborted) update({ type: "error", ...serializeError(error) }); };
         void (async () => {
           if (method === "select") {
             const device = await chooseOutput(native, signal, deviceId);
             if (signal.aborted) return;
-            let token = [...selected].find(([, id]) => id === device.deviceId)?.[0];
-            if (!token) { token = crypto.randomUUID(); selected.set(token, device.deviceId); }
+            // Repeated selections in one scope share an ID until the last selection ends.
+            const [token, choice] = [...choices].find(([, value]) => value.scope === scope && value.deviceId === device.deviceId)
+              ?? [crypto.randomUUID(), { scope, deviceId: device.deviceId, uses: 0 }];
+            choice.uses++;
+            choices.set(token, choice);
+            signal.addEventListener("abort", () => {
+              if (--choice.uses === 0) choices.delete(token);
+            }, { once: true });
             update({ type: "data", value: { kind: "audiooutput", label: device.label, deviceId: token, groupId: "" } });
-            // Keep the scope's selection active until the document closes or the user revokes it.
             return;
           }
           audio = createAudioEndpoint(fail);
