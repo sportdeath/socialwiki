@@ -8,7 +8,7 @@ import {
 } from "../../utils/site-versions";
 import DialogFrame from "../../utils/DialogFrame/main";
 import { siteChannels } from "../../utils/site-channel";
-type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; publishing: boolean };
+type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; publishing: boolean; emptySource: boolean };
 type Emit = {
     (event: "publish", siteName: string, summary: string,
         versions: SiteVersionObject[]): void;
@@ -27,6 +27,8 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         props.sourceSiteName ? `Duplicated from ${props.sourceSiteName}` : "",
     );
     const publishAudienceConfirmed = ref(false);
+    const emptyConfirmed = ref(false);
+    watch([() => props.emptySource, publishDialogSiteName], () => { emptyConfirmed.value = false; }, { flush: "sync" });
     const publishRequested = ref(false);
     const normalizedPublishSiteName = computed(() =>
         publishDialogSiteName.value.trim(),
@@ -96,7 +98,7 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     }
 
     function publish() {
-        if (props.publishing) return;
+        if (props.publishing || (props.emptySource && !emptyConfirmed.value)) return;
         const name = normalizedPublishSiteName.value;
         // Use the versions found by the initial discovery, including partial results.
         const versions = sortSiteVersions(
@@ -117,6 +119,7 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         publishDialogSiteName,
         publishDialogSummary,
         publishAudienceConfirmed,
+        emptyConfirmed,
         publishRequested,
         normalizedPublishSiteName,
         publishSiteHref,
@@ -140,6 +143,7 @@ export default defineComponent({
         siteName: { type: String, required: true },
         sourceSiteName: { type: String, default: "" },
         publishing: { type: Boolean, required: true },
+        emptySource: { type: Boolean, default: false },
     },
     emits: ["publish", "update:modelValue"],
     setup: setupPublishDialog,

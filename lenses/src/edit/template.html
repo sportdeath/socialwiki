@@ -98,6 +98,7 @@
             v-model="showPublishDialog"
             :site-name="selectedPath === 'duplicate' ? duplicatePublishName : siteName"
             :source-site-name="selectedPath === 'duplicate' ? siteName : ''"
+            :empty-source="!editorHtml.trim()"
             :publishing="publishing"
             @publish="submitPublishDialog"
         ></publish-dialog>

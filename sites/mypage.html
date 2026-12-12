@@ -583,12 +583,23 @@
             () => actor.value ? ["site:" + actor.value] : [],
             pageSchema
           );
-        const latestVersion = computed(() =>
+        const pageVersions = computed(() =>
           versions.value
             .filter(version => version.actor === actor.value && version.value["site name"] === actor.value)
             .slice()
-            .sort((a, b) => b.value.time - a.value.time)[0]
+            .sort((a, b) => b.value.time - a.value.time)
         );
+        const latestVersion = computed(() => pageVersions.value[0]);
+        const previousPageHref = computed(() => {
+          const prior = pageVersions.value[1];
+          return prior && "#/" + window.route.composeAddress("v", window.route.composeQuery(
+            new URLSearchParams({ version: prior.value.document }), actor.value));
+        });
+        const historyHref = computed(() => {
+          const prior = pageVersions.value[1];
+          return "#/" + window.route.composeAddress("h", window.route.composeQuery(
+            prior ? new URLSearchParams({ version: prior.url }) : undefined, actor.value));
+        });
 
         // The same starter document is displayed until publication and supplied
         // to Edit as its first draft. Its owner is fixed when it is created.
@@ -673,7 +684,7 @@
           profilesLoading, profilesError, accountProfilesLoading,
           accountProfilesError, bioPreview, relativeTime,
           actor, myHandle, versionsLoading, versionsError,
-          latestVersion, pageHtml, starterHtml, documentLoading, documentError, editHref,
+          latestVersion, pageHtml, starterHtml, documentLoading, documentError, editHref, previousPageHref, historyHref,
           editTipDismissed, editTipPointerOpen, editTipFocusOpen,
           closeEditTipFocus, dismissEditTip, onEmbeddedPageTitle,
         };
@@ -781,7 +792,12 @@
     <main v-else-if="!actor"><p>Could not find a page for @{{ handle }}.</p></main>
     <main v-else-if="versionsError"><p role="status">Could not load page versions: {{ versionsError.message }}. Retrying…</p></main>
     <main v-else-if="latestVersion && documentLoading"><em>loading...</em></main>
-    <main v-else-if="latestVersion && documentError"><p role="alert">{{ documentError }}</p></main>
+    <main v-else-if="latestVersion && (documentError || !pageHtml.trim())" class="page-view">
+      <p v-if="documentError" role="alert">{{ documentError }}</p>
+      <h2 v-else>This published version is empty.</h2>
+      <p v-if="previousPageHref"><a :href="previousPageHref">View the previous version</a></p>
+      <p><a :href="historyHref">Open page history</a> to review or restore a revision.</p>
+    </main>
     <main v-else class="page-view">
       <sw-transclude :id="'mypage:' + actor" :name="handle + '\u2019s page'"
         :srcdoc="latestVersion ? pageHtml : starterHtml"
