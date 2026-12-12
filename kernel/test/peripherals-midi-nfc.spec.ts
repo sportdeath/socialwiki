@@ -75,6 +75,60 @@ it("authorizes MIDI System Exclusive separately before asking the host browser",
   expect(output.send).toHaveBeenCalledWith([240, 1, 247], 0);
 });
 
+it("validates complete MIDI sequences synchronously and permits interleaved real-time bytes", async () => {
+  const { service, output } = midi();
+  const synth = (await requestMidi(service)).outputs.get("output")!;
+  for (const invalid of [[0x90, 60], [60, 1], [0x90, 60, 1, 61, 1], [0xf9], [0x90, 60, 256]]) {
+    expect(() => synth.send(invalid)).toThrow(TypeError);
+  }
+  expect(() => synth.send([0xf0, 1, 0xf7])).toThrow(expect.objectContaining({ name: "NotAllowedError" }));
+  expect(output.send).not.toHaveBeenCalled();
+  const valid = [0xc0, 5, 0x90, 60, 0xf8, 90, 0xf6];
+  synth.send(valid);
+  expect(output.send).toHaveBeenCalledWith(valid, 0);
+  const extended = (await requestMidi(service, { sysex: true })).outputs.get("output")!;
+  expect(() => extended.send([0xf0, 1])).toThrow(TypeError);
+  extended.send([0xf0, 1, 0xf8, 0xf7]);
+});
+
+it("opens an input once for multiple listeners and rejects an unfinished open on revocation", async () => {
+  const { service, input, revoke } = midi();
+  const keys = (await requestMidi(service)).inputs.get("input")!;
+  input.open.mockImplementationOnce(() => new Promise(() => {}));
+  keys.addEventListener("midimessage", vi.fn(), { signal: AbortSignal.abort() });
+  expect(input.open).not.toHaveBeenCalled();
+  keys.onmidimessage = vi.fn();
+  keys.addEventListener("midimessage", vi.fn());
+  const pending = keys.open();
+  expect(input.open).toHaveBeenCalledOnce();
+  revoke();
+  await expect(pending).rejects.toMatchObject({ name: "NotAllowedError" });
+  expect(keys.state).toBe("disconnected");
+});
+
+it("keeps a reopened port in the set released on revocation", async () => {
+  const { service, input, revoke } = midi();
+  const keys = (await requestMidi(service)).inputs.get("input")!;
+  await Promise.all([keys.open(), keys.close(), keys.open()]);
+  expect(input.open).toHaveBeenCalledTimes(2);
+  expect(keys.connection).toBe("open");
+  revoke();
+  expect(input.close).toHaveBeenCalledTimes(2);
+});
+
+it("cancels scheduled MIDI output if access ends while close is pending", async () => {
+  const { service, output, revoke } = midi();
+  const synth = (await requestMidi(service)).outputs.get("output")!;
+  const closing = Promise.withResolvers<MIDIPort>();
+  output.close.mockImplementationOnce(() => closing.promise);
+  synth.send([0x90, 60, 80], performance.now() + 1000);
+  const pending = synth.close();
+  revoke();
+  await expect(pending).rejects.toMatchObject({ name: "NotAllowedError" });
+  expect(output.clear).toHaveBeenCalledOnce();
+  closing.resolve(synth);
+});
+
 function nfc() {
   let reader: Native;
   class Native extends EventTarget {
@@ -121,4 +175,28 @@ it("separates NFC reading, writing and irreversible tag locking and honors pre-a
   await local.makeReadOnly!();
   await local.makeReadOnly!();
   expect(ask.mock.calls.map(call => call[1][0].capability)).toEqual(["nfc", "nfc-write", "nfc-lock", "nfc-lock"]);
+});
+
+it("allows another scan after startup fails and ignores queued readings from an aborted scan", async () => {
+  const { service } = nfc();
+  const callbacks: Parameters<typeof service.start>[1][] = [];
+  const Reader = readerClass({ ...service, start: vi.fn<typeof service.start>((_, update) => {
+    callbacks.push(update);
+    return { stop() {} };
+  }).mockImplementationOnce(() => { throw new Error("Reader unavailable"); }) });
+  const reader = new Reader();
+  await expect(reader.scan()).rejects.toThrow("Reader unavailable");
+  const controller = new AbortController();
+  const first = reader.scan({ signal: controller.signal });
+  controller.abort();
+  await expect(first).rejects.toMatchObject({ name: "AbortError" });
+  const receive = vi.fn();
+  reader.addEventListener("reading", receive);
+  const second = reader.scan();
+  callbacks[0]({ type: "data", value: { type: "reading", records: [] } });
+  callbacks[0]({ type: "end" });
+  expect(receive).not.toHaveBeenCalled();
+  callbacks[1]({ type: "data", value: { type: "ready" } });
+  await second;
+  await expect(reader.scan()).rejects.toMatchObject({ name: "InvalidStateError" });
 });

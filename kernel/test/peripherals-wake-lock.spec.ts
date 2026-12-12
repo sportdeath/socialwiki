@@ -62,6 +62,20 @@ it("reports a lock released by the browser", async () => {
   expect(released).toHaveBeenCalledOnce();
 });
 
+it("does not release twice when a pending release overlaps page teardown", async () => {
+  const native = new NativeLock();
+  const pending = Promise.withResolvers<void>();
+  native.release.mockImplementationOnce(() => pending.promise);
+  setup(true, async () => native);
+  const lock = await navigator.wakeLock.request();
+  const release = lock.release();
+  window.dispatchEvent(new Event("pagehide"));
+  pending.resolve();
+  await release;
+  expect(native.release).toHaveBeenCalledOnce();
+  expect(lock.released).toBe(true);
+});
+
 it("releases an acquisition that finishes after the page closes", async () => {
   const native = new NativeLock();
   const acquiring = Promise.withResolvers<WakeLockSentinel>();

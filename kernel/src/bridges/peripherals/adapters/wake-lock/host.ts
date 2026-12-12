@@ -13,6 +13,12 @@ export function createWakeLockAdapter(native: WakeLock | undefined = navigator.w
         start(update) {
           let lock: WakeLockSentinel | undefined;
           let stopped = false;
+          let releasing: Promise<void> | undefined;
+          // Page teardown can race a release already requested by the document.
+          function release() {
+            if (!lock || lock.released) return;
+            return releasing ??= lock.release().finally(() => { releasing = undefined; });
+          }
           const ended = () => update({ type: "end" });
           void native.request("screen").then(async sentinel => {
             // The document can close while the browser is acquiring the lock.
@@ -27,12 +33,13 @@ export function createWakeLockAdapter(native: WakeLock | undefined = navigator.w
           return {
             async send(command) {
               if (command !== "release" || !lock) throw new TypeError("Unknown wake lock command.");
-              await lock.release();
+              await release();
+              if (!stopped && lock.released) ended();
             },
             stop() {
               stopped = true;
               lock?.removeEventListener("release", ended);
-              if (lock && !lock.released) void lock.release().catch(() => {});
+              void release()?.catch(() => {});
             },
           };
         },

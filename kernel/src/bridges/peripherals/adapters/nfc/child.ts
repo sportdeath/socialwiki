@@ -29,31 +29,37 @@ export function readerClass(service: PeripheralsService): new () => EventTarget 
     #request(method: string, args: unknown[], { signal }: Options) {
       return new Promise<void>((resolve, reject) => {
         signal?.throwIfAborted();
-        if (method === "scan") this.#scanning = true;
+        let finished = false;
         const finish = () => {
+          finished = true;
           if (method === "scan") this.#scanning = false;
           signal?.removeEventListener("abort", abort);
           window.removeEventListener("pagehide", abort);
         };
-        const abort = () => {
-          session.stop();
+        const fail = (error = signal?.reason ?? new DOMException("The NFC request ended.", "AbortError")) => {
           finish();
-          reject(signal?.reason ?? new DOMException("The NFC request ended.", "AbortError"));
+          session.stop();
+          reject(error);
         };
+        const abort = () => fail();
         const session = service.start({ source: [], capability: "nfc", method, args }, event => {
+          if (finished) return;
           if (event.type !== "data") {
-            finish();
-            if (event.type === "error") reject(restoreError(event));
+            fail(event.type === "error" ? restoreError(event) : undefined);
             return;
           }
           const value = event.value as TagUpdate;
-          if (value.type === "ready") resolve();
+          if (value.type === "ready") {
+            if (method !== "scan") finish();
+            resolve();
+          }
           if (value.type === "readingerror") this.dispatchEvent(new Event("readingerror"));
           if (value.type === "reading") {
             const message = { records: value.records.map(record) };
             this.dispatchEvent(Object.assign(new Event("reading"), { serialNumber: value.serialNumber, message }));
           }
         });
+        if (method === "scan") this.#scanning = true;
         signal?.addEventListener("abort", abort, { once: true });
         window.addEventListener("pagehide", abort, { once: true });
       });

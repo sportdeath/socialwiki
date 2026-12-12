@@ -1,4 +1,5 @@
 import type { PeripheralsService } from "../../shared";
+import { restoreError } from "../errors";
 import { eventAttribute, expose } from "../events";
 
 class ScreenLock extends EventTarget {
@@ -36,7 +37,7 @@ export function installWakeLockAdapter(service: PeripheralsService) {
       }
       return new Promise<WakeLockSentinel>((resolve, reject) => {
         let lock: ScreenLock | undefined;
-        const finish = (error: DOMException) => {
+        const finish = (error: Error) => {
           window.removeEventListener("pagehide", onHide);
           document.removeEventListener("visibilitychange", onVisibility);
           if (lock) lock.markReleased();
@@ -52,7 +53,7 @@ export function installWakeLockAdapter(service: PeripheralsService) {
             lock = new ScreenLock(async () => { await session.send!("release"); });
             resolve(lock);
           } else {
-            finish(event.type === "error" ? new DOMException(event.message, event.name)
+            finish(event.type === "error" ? restoreError(event)
               : new DOMException("The wake lock ended.", "NotAllowedError"));
           }
         });

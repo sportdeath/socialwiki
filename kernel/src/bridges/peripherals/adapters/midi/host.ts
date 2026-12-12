@@ -20,7 +20,8 @@ export function createMidiAdapter(request = navigator.requestMIDIAccess?.bind(na
       return { permissions, start(update) {
         const controller = new AbortController();
         const { signal } = controller;
-        const used = new Set<MIDIPort>();
+        // A delayed open/close must not unregister a newer use of the same port.
+        const used = new Map<MIDIPort, object>();
         let access: MIDIAccess | undefined;
         const emit = (value: MidiUpdate) => { if (!signal.aborted) update({ type: "data", value }); };
 
@@ -44,23 +45,27 @@ export function createMidiAdapter(request = navigator.requestMIDIAccess?.bind(na
             const { type, id, method, time, data } = value as MidiCommand;
             const port = type === "input" ? access?.inputs.get(id) : type === "output" ? access?.outputs.get(id) : null;
             if (!port || signal.aborted) throw new DOMException("MIDI port unavailable.", "InvalidStateError");
+            const operation = {};
             if (method === "open") {
-              used.add(port);
+              used.set(port, operation);
               if (type === "input") (port as MIDIInput).addEventListener("midimessage", message, { signal });
               try { await port.open(); }
               catch (error) {
-                if (type === "input") (port as MIDIInput).removeEventListener("midimessage", message);
-                used.delete(port);
+                if (used.get(port) === operation) {
+                  if (type === "input") (port as MIDIInput).removeEventListener("midimessage", message);
+                  used.delete(port);
+                }
                 throw error;
               }
               if (signal.aborted) { await port.close(); return; }
             } else if (method === "close") {
               if (type === "input") (port as MIDIInput).removeEventListener("midimessage", message);
+              used.set(port, operation);
               await port.close();
-              used.delete(port);
+              if (used.get(port) === operation) used.delete(port);
             } else if (method === "send" && type === "output" && data) {
               checkMessage(data, sysex && !!access?.sysexEnabled);
-              used.add(port);
+              used.set(port, operation);
               (port as MIDIOutput).send(Array.from(data), time ? time - performance.timeOrigin : 0);
             } else if (method === "clear" && type === "output") {
               (port as Output).clear?.();
@@ -69,7 +74,7 @@ export function createMidiAdapter(request = navigator.requestMIDIAccess?.bind(na
           },
           stop() {
             controller.abort();
-            for (const port of used) {
+            for (const port of used.keys()) {
               if (port.type === "output") {
                 try { (port as Output).clear?.(); } catch { /* The device may already be unplugged. */ }
               }
