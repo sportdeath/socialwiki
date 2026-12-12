@@ -33,6 +33,11 @@ To function properly, all Social.Wiki documents must include the kernel via a li
 
 ## Development
 
+The Social.Wiki browser loader saves large editor drafts in IndexedDB. The
+editor URL contains a local key and can be reloaded in the same browser profile.
+Use a published version link when sharing a page with someone else. Creating a
+new large draft clears stored copies last saved more than 30 days ago.
+
 To develop locally:
 
 ```bash

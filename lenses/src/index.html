@@ -25,11 +25,11 @@
         <script vite-ignore src="./locator.js"></script>
         <script type="module">
             import { startBrowserLoader } from "./bootstrap.ts";
+            import { installDraftStorage } from "./editor-drafts.ts";
 
-            // The kernel will wrap this document in an outer layer, so to
-            // avoid running the code twice, don't bother executing until
-            // the wrapper is set up
-            if (window.top !== window) startBrowserLoader();
+            // Only the outer copy of this lens has access to origin storage.
+            if (window.top === window) installDraftStorage();
+            else startBrowserLoader();
         </script>
     </head>
     <body>

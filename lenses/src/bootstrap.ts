@@ -8,6 +8,7 @@ import { loadDocument } from "../../kernel/src/bridges/resolution/document";
 import { lensesUrl } from "./utils/locator";
 import { getSiteVersions } from "./utils/site-versions";
 import { ErrorPage } from "./utils/status-pages";
+import { draftRoutes } from "./draft-routes";
 import {
   applyDocumentMetadata,
   DOCUMENT_METADATA_EVENT,
@@ -35,11 +36,11 @@ export function startBrowserLoader() {
   let initialized = false;
   let loadVersion = 0;
 
-  // The kernel gives the top-level route to this loader. Delegate that same
-  // query through the loader's transclude to whichever browser it selected.
-  function syncBrowserRoute() {
-    browser.setAttribute("query", window.query);
-  }
+  // The selected browser still sees ordinary inline drafts, including when
+  // the user has published a personal browser or editor.
+  const syncBrowserRoute = window !== window.top && window.parent === window.top
+    ? draftRoutes(browser)
+    : () => browser.setAttribute("query", window.query);
 
   async function defaultBrowser(signal?: AbortSignal) {
     return loadDocument(
