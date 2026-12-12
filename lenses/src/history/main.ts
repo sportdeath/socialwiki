@@ -510,7 +510,8 @@ function setup() {
 
 createApp({
   template: "#history-template",
-  components: { TwoPaneLayout, ProtectionNotice, GraffitiActorToHandle, VersionDiff },
+  components: { TwoPaneLayout, ProtectionNotice, GraffitiActorToHandle },
   setup,
 }).use(GraffitiPlugin, { graffiti: new window.Graffiti() })
+  .component("VersionDiff", VersionDiff)
   .mount("#app");
