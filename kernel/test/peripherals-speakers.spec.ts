@@ -8,8 +8,9 @@ import type { PeripheralsService, PeripheralUpdate } from "../src/bridges/periph
 vi.mock("../src/bridges/peripherals/adapters/media/audio", () => ({
   createAudioEndpoint: () => ({
     context: {
-      destination: {},
-      createMediaElementSource: () => ({ connect() {}, disconnect() {} }),
+      destination: defaultOutput,
+      sampleRate: 48000,
+      createMediaElementSource: () => ({ connect: connected, disconnect() {} }),
       createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
       createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} }),
       createMediaStreamDestination: () => ({ stream: new MediaStream([audioTrack()]) }),
@@ -23,9 +24,12 @@ function audioTrack() {
   return { kind: "audio", enabled: true, stop: vi.fn() } as unknown as MediaStreamTrack;
 }
 
+const defaultOutput = {};
+const connected = vi.fn();
 const prototype = HTMLMediaElement.prototype;
 const original = new Map(["setSinkId", "sinkId"].map(key => [key, Object.getOwnPropertyDescriptor(prototype, key)]));
 beforeEach(() => {
+  connected.mockClear();
   Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", { configurable: true, value: async () => {} });
   vi.stubGlobal("AudioWorkletNode", class {});
 });
@@ -38,7 +42,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each(["before", "during", "after"])("routes a stream attached %s speaker selection without local audio", async timing => {
+async function chooseSpeaker() {
   const stop = vi.fn();
   const start = vi.fn<PeripheralsService["start"]>((request, update) => {
     const value = request.method === "select" ? { deviceId: "desk" } : { close() {} };
@@ -48,6 +52,11 @@ it.each(["before", "during", "after"])("routes a stream attached %s speaker sele
   const devices = new EventTarget() as EventTarget & { selectAudioOutput(): Promise<MediaDeviceInfo> };
   installAudioOutput({ features: { audioOutput: true }, start }, devices);
   const { deviceId } = await devices.selectAudioOutput();
+  return { deviceId, stop };
+}
+
+it.each(["before", "during", "after"])("routes a stream attached %s speaker selection without local audio", async timing => {
+  const { deviceId, stop } = await chooseSpeaker();
   const track = audioTrack();
   const stream = new MediaStream([track]);
   const audio = new Audio();
@@ -77,6 +86,16 @@ it.each(["before", "during", "after"])("routes a stream attached %s speaker sele
   expect(stop).toHaveBeenCalledOnce();
 });
 
+it("keeps ordinary playback available if live stream setup fails", async () => {
+  const { deviceId, stop } = await chooseSpeaker();
+  const audio = new Audio();
+  Object.defineProperty(audio, "srcObject", { value: null });
+  await expect(audio.setSinkId(deviceId)).rejects.toMatchObject({ name: "NotSupportedError" });
+  expect(audio.sinkId).toBe("");
+  expect(connected).toHaveBeenCalledWith(defaultOutput);
+  expect(stop).toHaveBeenCalledOnce();
+});
+
 it("scopes selected speaker IDs, allows one-time selection and revokes the active route", async () => {
   const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: false }));
   const permissions = createPeripheralPermissions({ storage: null, ask });
@@ -95,7 +114,8 @@ it("scopes selected speaker IDs, allows one-time selection and revokes the activ
   expect(label).toBe("Desk");
   expect(deviceId).toBeTruthy();
   expect(deviceId).not.toBe("physical-id");
-  const play = adapter.prepare("play", [deviceId], context);
+  expect(() => adapter.prepare("play", [deviceId, NaN], context)).toThrow("Invalid speaker sample rate");
+  const play = adapter.prepare("play", [deviceId, 44100], context);
   const stop = vi.fn();
   const control = new AbortController();
   expect(await permissions.authorize(source, play.permissions, control.signal, stop)).toBe(true);

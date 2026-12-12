@@ -12,6 +12,7 @@ export function registerAudioBridge() {
     buffer: Float32Array<ArrayBuffer>;
     offset = 0;
     credits = 0;
+    stopped = false;
     wire = this.port;
     constructor(options: { processorOptions: { channels: number } }) {
       super();
@@ -21,13 +22,18 @@ export function registerAudioBridge() {
         this.credits = Math.min(capacity, this.credits + data.pull);
       };
       this.port.onmessage = event => {
-        if (typeof event.data?.postMessage === "function") {
+        if (event.data === null) {
+          // A speaker switch leaves the application's context running.
+          this.stopped = true;
+          this.wire.close();
+        } else if (typeof event.data?.postMessage === "function") {
           this.wire = event.data;
           this.wire.onmessage = replenish;
         } else replenish(event);
       };
     }
     process(inputs: Float32Array[][]) {
+      if (this.stopped) return false;
       const input = inputs[0];
       if (!input?.length) return true;
       for (let i = 0; i < input[0].length; i++) {

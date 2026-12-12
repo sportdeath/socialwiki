@@ -1,20 +1,21 @@
 import { registerAudioBridge } from "./audio-worklet";
 
-/** Both endpoints use the same rate. Web Audio resamples the input. */
-export function createAudioEndpoint(fail: (error: unknown) => void) {
+/** Match the other end of the PCM stream. Only resume and close contexts we own. */
+export function createAudioEndpoint(fail: (error: unknown) => void,
+  options: { context?: AudioContext; sampleRate?: number } = {}) {
   if (typeof AudioContext !== "function" || typeof AudioWorkletNode !== "function") {
     throw new DOMException("Local audio delivery requires AudioWorklet support.", "NotSupportedError");
   }
-  const context = new AudioContext({ sampleRate: 48000 });
+  const context = options.context ?? new AudioContext({ sampleRate: options.sampleRate ?? 48000 });
   let stopped = false;
   // Call resume synchronously, while the app's click/tap activation is still available.
-  const running = context.resume();
+  const running = options.context ? undefined : context.resume();
   // Safari rejects blob URLs created in opaque sandboxed frames. Keep the module
   // inline with a data URL, which does not depend on the frame's origin.
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(`(${registerAudioBridge.toString()})();`)}`;
   const ready = Promise.all([running, context.audioWorklet.addModule(url)]);
   void ready.catch(fail);
-  context.onstatechange = () => {
+  if (!options.context) context.onstatechange = () => {
     if (context.state === "closed") fail(new DOMException("The local audio context closed.", "NotReadableError"));
   };
   return {
@@ -36,6 +37,7 @@ export function createAudioEndpoint(fail: (error: unknown) => void) {
     stop() {
       if (stopped) return;
       stopped = true; // AudioContext.state need not change until close() finishes.
+      if (options.context) return;
       context.onstatechange = null;
       if (context.state !== "closed") void context.close().catch(() => {});
     },

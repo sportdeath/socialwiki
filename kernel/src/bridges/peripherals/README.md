@@ -276,7 +276,7 @@ Bridged device objects can have different prototypes from their native counterpa
 | API | What the bridge changes |
 | --- | --- |
 | Screen sharing | Reuses the camera and microphone transports, including their timing limits. Capture handles are unavailable. |
-| Speaker selection | Media elements support URLs, blobs and the first live audio track in `srcObject`. To use a scoped speaker ID with Web Audio, send `createMediaStreamDestination().stream` to an element and call its `setSinkId()`. |
+| Speaker selection | Media elements and `AudioContext.setSinkId()` use scoped IDs and buffered stereo audio. Media elements route the first live audio track in `srcObject`. Revoking access silences Web Audio until the app selects an output again. |
 | Serial, USB, HID | Each scope lists only devices it chose in this tab. One document can open a device at a time. |
 | Bluetooth LE | Each scope sees its own advertisement filters and grants. Scanning alone gives no GATT access. |
 | MIDI | The host asks separately for System Exclusive. Synchronous `send()` cannot report later host errors. |

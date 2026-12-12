@@ -1,5 +1,6 @@
-import type { PeripheralSession, PeripheralsService } from "../../shared";
-import { createAudioEndpoint } from "./audio";
+import type { PeripheralsService } from "../../shared";
+import { installContextOutput } from "./output-context";
+import { createSpeakerRoute } from "./output-route";
 import { restoreError } from "../errors";
 import { routeStreams } from "./output-stream";
 
@@ -34,80 +35,71 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
       });
       cleanups.add(stop);
     }) });
-  type State = { endpoint: ReturnType<typeof createAudioEndpoint>; source?: MediaElementAudioSourceNode;
-    streams?: ReturnType<typeof routeStreams>; current: string; stop?: (useDefault?: boolean) => void; generation: number };
-  const routes = new WeakMap<HTMLMediaElement, State>();
+  function checkSpeaker(id: string) {
+    if (id && !selected.has(id)) throw new DOMException("Choose this speaker first.", "NotFoundError");
+  }
+  installContextOutput(service, cleanups, checkSpeaker);
+  const routes = new WeakMap<HTMLMediaElement, ReturnType<typeof elementRoute>>();
+  function elementRoute(element: HTMLMediaElement) {
+    let source: MediaElementAudioSourceNode | undefined;
+    let streams: ReturnType<typeof routeStreams> | undefined;
+    const route = createSpeakerRoute(service, cleanups, {
+      connect(sender, context) {
+        source ??= context.createMediaElementSource(element);
+        try {
+          streams ??= routeStreams(element, context);
+        } catch (error) {
+          // Creating a media element source takes over its default playback.
+          source.connect(context.destination);
+          throw error;
+        }
+        for (const input of [source, streams.gain]) {
+          input.disconnect();
+          input.connect(sender);
+        }
+        sender.connect(context.destination);
+        return streams.ready;
+      },
+      lost: () => restore(false),
+    });
+
+    function restore(useDefault: boolean) {
+      // Losing a grant must never move a playing call to another speaker.
+      streams?.restore(useDefault);
+      streams = undefined;
+      source?.disconnect();
+      source?.connect(route.context.destination);
+    }
+
+    return {
+      get current() { return route.current; },
+      async set(id: string) {
+        if (id === route.current) { route.cancelPending(); return; }
+        if (!id) { route.stop(); restore(true); return; }
+        try {
+          await route.play(id);
+        } finally {
+          // A failed first route has no element source to keep alive.
+          if (!source && route.idle) { route.dispose(); routes.delete(element); }
+        }
+      },
+    };
+  }
+
   const native = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "sinkId");
   Object.defineProperty(HTMLMediaElement.prototype, "sinkId", { configurable: true, get(this: HTMLMediaElement) {
     return routes.get(this)?.current ?? native?.get?.call(this) ?? "";
   } });
   Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", { configurable: true, writable: true,
     value: async function(this: HTMLMediaElement, id: string) {
-      const element = this;
-      if (id && !selected.has(id)) throw new DOMException("Choose this speaker first.", "NotFoundError");
-      let state = routes.get(element);
-      if (!state && id === "") return;
-      if (!state) {
-        state = { endpoint: createAudioEndpoint(() => routes.get(element)?.stop?.()), current: "", generation: 0 };
-        routes.set(element, state);
-        cleanups.add(state.endpoint.stop);
+      checkSpeaker(id);
+      let route = routes.get(this);
+      if (!route) {
+        if (!id) return;
+        route = elementRoute(this);
+        routes.set(this, route);
       }
-      const route = state;
-      const generation = ++route.generation;
-      if (!id) { route.stop?.(true); return; }
-      if (id === route.current) return;
-      await new Promise<void>((resolve, reject) => {
-        let sender: AudioWorkletNode | undefined;
-        let port: MessagePort | undefined;
-        let session: PeripheralSession;
-        let ended = false;
-        const stop = (useDefault = false) => {
-          if (ended) return;
-          ended = true; cleanups.delete(stop); session.stop();
-          if (route.stop === stop) {
-            // Losing a grant must never move a playing call to another speaker.
-            route.streams?.restore(useDefault);
-            route.streams = undefined;
-            route.source?.disconnect();
-            route.source?.connect(route.endpoint.context.destination);
-            route.current = ""; route.stop = undefined;
-          }
-          // A failed first route has no element source to keep alive for default playback.
-          if (!route.source && generation === route.generation) {
-            routes.delete(element);
-            cleanups.delete(route.endpoint.stop);
-            route.endpoint.stop();
-          }
-          sender?.disconnect(); port?.close();
-          reject(new DOMException("Speaker route ended.", "AbortError"));
-        };
-        session = service.start({ source: [], capability: "audio-output", method: "play", args: [id] }, event => {
-          if (event.type !== "data") {
-            if (event.type === "error") reject(restoreError(event));
-            stop(); return;
-          }
-          port = event.value as MessagePort;
-          void route.endpoint.ready.then(async () => {
-            if (ended || generation !== route.generation) { stop(); return; }
-            sender = route.endpoint.node("send", 2);
-            sender.port.postMessage(port, [port!]);
-            const { context } = route.endpoint;
-            route.source ??= context.createMediaElementSource(element);
-            const previous = route.stop;
-            route.stop = stop;
-            previous?.();
-            route.streams ??= routeStreams(element, context);
-            for (const source of [route.source, route.streams.gain]) {
-              source.disconnect();
-              source.connect(sender);
-            }
-            sender.connect(context.destination);
-            await route.streams.ready;
-            if (!ended) { route.current = id; resolve(); }
-          }).catch(error => { reject(error); stop(); });
-        });
-        cleanups.add(stop);
-      });
+      await route.set(id);
     } });
   return selected;
 }

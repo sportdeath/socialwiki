@@ -35,11 +35,16 @@ export function createOutputAdapter(native: OutputDevices | undefined = navigato
   return {
     features: { audioOutput: supported },
     prepare(method, args, context) {
-      if (!supported || !native || !context || !["select", "play"].includes(method) || args.length !== 1 || typeof args[0] !== "string") {
+      const [id, sampleRate = 48000] = args;
+      if (!supported || !native || !context || typeof id !== "string" ||
+          !["select", "play"].includes(method) || args.length > (method === "play" ? 2 : 1)) {
         throw new TypeError("Unknown speaker operation.");
       }
+      if (typeof sampleRate !== "number" || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+        throw new TypeError("Invalid speaker sample rate.");
+      }
       const scope = permissionKey({ source: context.source, capability: "speaker-selection" });
-      const previous = choices.get(args[0]);
+      const previous = choices.get(id);
       const deviceId = previous?.scope === scope ? previous.deviceId : undefined;
       if (method === "play" && deviceId === undefined) throw new DOMException("Choose this speaker first.", "NotAllowedError");
       return { permissions: [{ capability: "speaker-selection", label: "audio output",
@@ -65,7 +70,7 @@ export function createOutputAdapter(native: OutputDevices | undefined = navigato
             update({ type: "data", value: { kind: "audiooutput", label: device.label, deviceId: token, groupId: "" } });
             return;
           }
-          audio = createAudioEndpoint(fail);
+          audio = createAudioEndpoint(fail, { sampleRate });
           player = new Audio();
           await player.setSinkId(deviceId!);
           await audio.ready;
