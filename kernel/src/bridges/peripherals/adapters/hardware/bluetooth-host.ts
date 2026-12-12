@@ -1,4 +1,5 @@
 import { gattMethods, type DeviceCommand, type DeviceUpdate, type GattInfo } from "./shared";
+import { createAdvertisementWatches, serviceUUID, type BluetoothGrant } from "./advertisements-host";
 
 type GattKind = keyof typeof gattMethods;
 type Attribute = { kind: GattKind; native: object };
@@ -12,40 +13,41 @@ const flags = ["broadcast", "read", "writeWithoutResponse", "write", "notify", "
 
 // Browser grants accumulate at the host origin. Restrict discovery to the
 // services requested by this wiki scope, even for a previously paired device.
-function serviceUUID(value: unknown): string {
-  const uuid = Reflect.get(globalThis, "BluetoothUUID");
-  if (uuid) return uuid.getService(value);
-  if (typeof value === "number") return value.toString(16).padStart(8, "0") + "-0000-1000-8000-00805f9b34fb";
-  return String(value).toLowerCase();
-}
-
-export function createGattHost() {
-  const grants = new Map<string, Set<string>>();
+export function createBluetoothHost() {
+  const grants = new Map<string, BluetoothGrant>();
+  const watches = createAdvertisementWatches();
   const connections = new WeakMap<EventTarget, Connection>();
   let next = 0;
 
   return {
     grant(id: string, options: unknown) {
-      const { filters = [], optionalServices = [] } = options as {
+      const { filters = [], optionalServices = [], optionalManufacturerData = [] } = options as {
         filters?: { services?: unknown[] }[]; optionalServices?: unknown[];
+        optionalManufacturerData?: number[];
       };
-      const allowed = grants.get(id) ?? new Set<string>();
+      const allowed = grants.get(id) ?? { services: new Set<string>(), manufacturers: new Set<number>() };
       for (const uuid of [...filters.flatMap(filter => filter.services ?? []), ...optionalServices]) {
-        allowed.add(serviceUUID(uuid));
+        allowed.services.add(serviceUUID(uuid));
       }
+      for (const company of optionalManufacturerData) allowed.manufacturers.add(company);
       grants.set(id, allowed);
     },
     forget(device: EventTarget, id: string) {
+      watches.stop(device, id);
       const active = connections.get(device);
       if (active?.id === id) active.release();
       grants.delete(id);
     },
     release(device: EventTarget, owner: object) {
+      watches.stop(device, owner);
       const active = connections.get(device);
       if (active?.owner === owner) active.release();
     },
     async execute(device: EventTarget, owner: object, emit: (update: DeviceUpdate) => void,
         { id, method, args }: DeviceCommand) {
+      const grant = grants.get(id)!;
+      if (method === "watchAdvertisements") return watches.start(device, owner, { id, grant, emit });
+      if (method === "abortWatch") return watches.stop(device, owner);
       const active = connections.get(device);
       if (active && active.owner !== owner) throw new DOMException("Bluetooth device is in use.", "InvalidStateError");
       // The caller already disconnected synchronously. An echo could undo a new connect().
@@ -88,7 +90,7 @@ export function createGattHost() {
         throw new DOMException("Unknown Bluetooth attribute or operation.", "InvalidStateError");
       }
       const { native, kind } = attribute;
-      const allowed = grants.get(id)!;
+      const allowed = grant.services;
       const serviceLookup = kind === "server" || op.startsWith("getIncludedService");
       if (serviceLookup && params[0] !== undefined && !allowed.has(serviceUUID(params[0]))) {
         throw new DOMException("Select this service in requestDevice().", "SecurityError");

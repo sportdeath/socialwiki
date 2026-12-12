@@ -2,7 +2,8 @@ import { permissionKey } from "../../permissions";
 import type { HostAdapter } from "../../shared";
 import { serializeError } from "../errors";
 import { describeDevice, transferResult } from "./describe";
-import { createGattHost } from "./bluetooth-host";
+import { createBluetoothHost } from "./bluetooth-host";
+import { prepareScan } from "./advertisements-host";
 import { deviceMethods, listMethod, pickMethod, type DeviceCommand, type DeviceUpdate, type HardwareKind } from "./shared";
 
 type Device = EventTarget;
@@ -15,14 +16,19 @@ export function createHardwareAdapter(kind: HardwareKind,
   const list = listMethod(kind), pick = pickMethod(kind);
   const selected = new Map<string, Map<Device, string>>();
   const leases = new WeakMap<Device, Lease>();
-  const gatt = kind === "bluetooth" ? createGattHost() : undefined;
+  const bluetooth = kind === "bluetooth" ? createBluetoothHost() : undefined;
   return {
-    features: { [kind]: typeof native?.[pick] === "function", ...(gatt && {
+    features: { [kind]: typeof native?.[pick] === "function", ...(bluetooth && {
+      bluetoothScan: typeof native?.requestLEScan === "function",
       bluetoothList: typeof native?.getDevices === "function",
       bluetoothAvailability: typeof native?.getAvailability === "function",
     }) },
     prepare(method, args, context) {
-      if (gatt && method === "getAvailability" && typeof native?.getAvailability === "function" && !args.length) {
+      if (bluetooth && context && method === "requestLEScan" && typeof native?.requestLEScan === "function" && args.length === 1) {
+        const key = permissionKey({ source: context.source, capability: kind });
+        return prepareScan(native, args[0], device => selected.get(key)?.get(device));
+      }
+      if (bluetooth && method === "getAvailability" && typeof native?.getAvailability === "function" && !args.length) {
         return { permissions: [], start(update) {
           void native.getAvailability().then(available => {
             update({ type: "data", value: !!available });
@@ -72,7 +78,7 @@ export function createHardwareAdapter(kind: HardwareKind,
                 if (permissions.state(scope) === "granted") return;
                 unsubscribe();
                 selected.delete(key);
-                for (const [device, id] of choices) gatt?.forget(device, id);
+                for (const [device, id] of choices) bluetooth?.forget(device, id);
                 choices.clear();
               });
             }
@@ -80,7 +86,7 @@ export function createHardwareAdapter(kind: HardwareKind,
             let id = choices.get(device);
             if (!id) { id = crypto.randomUUID(); choices.set(device, id); }
             devices.set(id, device);
-            if (gatt && method === pick) gatt.grant(id, args[0]);
+            if (bluetooth && method === pick) bluetooth.grant(id, args[0]);
             if (kind === "hid") {
               device.addEventListener("inputreport", event => {
                 if (leases.get(device)?.owner !== owner) return;
@@ -91,7 +97,8 @@ export function createHardwareAdapter(kind: HardwareKind,
             // forget() belongs to the wiki scope. All other device methods need native support.
             const methods = deviceMethods[kind].filter(method =>
               method === "forget" || (kind !== "bluetooth" && typeof Reflect.get(device, method) === "function"));
-            return { id, methods, state: describeDevice(kind, device) };
+            const canWatch = !!bluetooth && typeof Reflect.get(device, "watchAdvertisements") === "function";
+            return { id, methods, state: describeDevice(kind, device), canWatch };
           }
           void (async () => {
             const result = !visible ? [] : await native[method](...args);
@@ -101,7 +108,7 @@ export function createHardwareAdapter(kind: HardwareKind,
             const items = (method === pick ? found : found.filter(device => choices.has(device))).map(observe);
             emit({ type: "devices", devices: items });
             if (!items.length) { update({ type: "end" }); return; }
-            if (gatt) return;
+            if (bluetooth) return;
             for (const type of ["connect", "disconnect"] as const) {
               native.addEventListener(type, event => {
                 const device: Device = Reflect.get(event, "device") ?? Reflect.get(event, "port") ?? event.target;
@@ -117,14 +124,14 @@ export function createHardwareAdapter(kind: HardwareKind,
             const current = leases.get(device);
             const reply = (value?: unknown) => emit({ type: "result", seq, value, state: describeDevice(kind, device) });
             if (method === "forget") {
-              gatt?.forget(device, id);
+              bluetooth?.forget(device, id);
               if (current?.owner === owner) await close(device, current);
               choices.delete(device);
               reply();
               return;
             }
-            if (gatt) {
-              reply(await gatt.execute(device, owner, emit, { id, seq, method, args }));
+            if (bluetooth) {
+              reply(await bluetooth.execute(device, owner, emit, { id, seq, method, args }));
               return;
             }
             if (method === "open") {
@@ -173,7 +180,7 @@ export function createHardwareAdapter(kind: HardwareKind,
               stopped = true;
               listeners.abort();
               for (const device of devices.values()) {
-                gatt?.release(device, owner);
+                bluetooth?.release(device, owner);
                 const lease = leases.get(device);
                 if (lease?.owner === owner) void close(device, lease).catch(() => {});
               }

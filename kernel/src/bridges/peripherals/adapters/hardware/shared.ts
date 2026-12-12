@@ -6,16 +6,25 @@ export const deviceMethods: Record<HardwareKind, readonly string[]> = {
     "controlTransferIn", "controlTransferOut", "transferIn", "transferOut", "isochronousTransferIn",
     "isochronousTransferOut", "clearHalt", "reset", "forget"],
   hid: ["open", "close", "sendReport", "sendFeatureReport", "receiveFeatureReport", "forget"],
-  bluetooth: ["connect", "disconnect", "gatt", "forget"],
+  bluetooth: ["connect", "disconnect", "gatt", "forget", "watchAdvertisements", "abortWatch"],
 };
 export type DeviceState = Record<string, unknown>;
 type DeviceInfo = { id: string; state: DeviceState };
-export type DeviceDescription = DeviceInfo & { methods: string[] };
+export type DeviceDescription = DeviceInfo & { methods: string[]; canWatch?: boolean };
+export type Advertisement = {
+  name?: string; appearance?: number; rssi?: number; txPower?: number;
+  uuids: string[]; manufacturerData: Map<number, DataView>; serviceData: Map<string, DataView>;
+};
+type AdvertisementUpdate = { type: "advertisementreceived"; id: string; data: Advertisement };
+export type ScanUpdate =
+  | { type: "started"; filters: unknown[]; keepRepeatedDevices: boolean; acceptAllAdvertisements: boolean }
+  | AdvertisementUpdate;
 export type DeviceUpdate =
   | { type: "devices"; devices: DeviceDescription[] }
   | { type: "connect" | "disconnect"; device: DeviceInfo }
   | { type: "inputreport"; id: string; reportId: number; data: DataView }
   | { type: "gattserverdisconnected"; id: string }
+  | AdvertisementUpdate
   | { type: "characteristicvaluechanged"; id: string; handle: number; value: DataView }
   | { type: "result"; seq: number; state?: DeviceState; value?: unknown;
       readable?: ReadableStream<Uint8Array>; writable?: WritableStream<Uint8Array>; error?: { name: string; message: string } };

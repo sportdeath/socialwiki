@@ -5,12 +5,12 @@ import { type HardwareKind } from "../src/bridges/peripherals/adapters/hardware/
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
 
-function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T) {
+function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T, extras = {}) {
   const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: true }));
   const permissions = createPeripheralPermissions({ storage: null, ask });
   const pick = vi.fn(async () => kind === "hid" ? [device] : device);
   const list = vi.fn(async () => [device]);
-  const native = Object.assign(new EventTarget(), { requestDevice: pick, requestPort: pick, getPorts: list, getDevices: list });
+  const native = Object.assign(new EventTarget(), { requestDevice: pick, requestPort: pick, getPorts: list, getDevices: list }, extras);
   const host = createPeripheralsHost(new Map([[kind, createHardwareAdapter(kind, native)]]), permissions);
   function scope(id: string, dispatch = (deliver: () => void) => deliver()) {
     const source = [{ id, name: id }];
@@ -20,6 +20,7 @@ function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T
     return manager as EventTarget & {
       requestPort(options?: object): Promise<T>;
       requestDevice(options: object): Promise<K extends "hid" ? T[] : T>;
+      requestLEScan(options: object): Promise<{ active: boolean; keepRepeatedDevices: boolean; stop(): void }>;
       getDevices(): Promise<T[]>;
       getPorts(): Promise<T[]>;
     };
@@ -28,6 +29,128 @@ function setup<K extends HardwareKind, T extends EventTarget>(kind: K, device: T
 }
 
 afterEach(() => window.dispatchEvent(new Event("pagehide")));
+
+function advertisingDevice() {
+  return Object.assign(new EventTarget(), {
+    id: "private", name: "Meter", watchingAdvertisements: false,
+    watchAdvertisements: vi.fn(async (_options?: { signal?: AbortSignal }) => {}),
+    forget: async () => {},
+  });
+}
+
+function advertisement(device: EventTarget, name = "Meter") {
+  const data = new DataView(Uint8Array.of(0xff, 0x2a, 0x03, 0xff).buffer, 1, 2);
+  return Object.assign(new Event("advertisementreceived"), {
+    device, name, rssi: -42, uuids: ["battery", "heart"],
+    manufacturerData: new Map([[1, data], [2, data]]), serviceData: new Map([["battery", data], ["heart", data]]),
+  });
+}
+
+it("shares one native watch while filtering the data each Bluetooth chooser granted", async () => {
+  const source = advertisingDevice();
+  const { scope, permissions } = setup("bluetooth", source);
+  const first = await scope("a").requestDevice({
+    filters: [{ services: ["battery"], manufacturerData: [{ companyIdentifier: 2 }] }], optionalManufacturerData: [1],
+  });
+  const second = await scope("b").requestDevice({ acceptAllDevices: true, optionalServices: ["heart"] });
+  const a = vi.fn(), b = vi.fn();
+  first.addEventListener("advertisementreceived", a);
+  second.addEventListener("advertisementreceived", b);
+  const controller = new AbortController();
+  await first.watchAdvertisements({ signal: controller.signal });
+  await second.watchAdvertisements();
+  expect(source.watchAdvertisements).toHaveBeenCalledOnce();
+  const signal = source.watchAdvertisements.mock.calls[0][0]!.signal!;
+  source.dispatchEvent(advertisement(source));
+  expect(a.mock.calls[0][0]).toMatchObject({ device: first, rssi: -42, uuids: ["battery"] });
+  expect([...a.mock.calls[0][0].manufacturerData.keys()]).toEqual([1]);
+  expect(a.mock.calls[0][0].manufacturerData.get(1).buffer.byteLength).toBe(2);
+  expect([...a.mock.calls[0][0].serviceData.keys()]).toEqual(["battery"]);
+  expect([...b.mock.calls[0][0].serviceData.keys()]).toEqual(["heart"]);
+  expect(b.mock.calls[0][0].manufacturerData.size).toBe(0);
+  controller.abort();
+  expect(first.watchingAdvertisements).toBe(false);
+  expect(signal.aborted).toBe(false);
+  source.dispatchEvent(advertisement(source));
+  expect(a).toHaveBeenCalledOnce();
+  expect(b).toHaveBeenCalledTimes(2);
+  permissions.revoke({ source: [{ id: "b", name: "b" }], capability: "bluetooth" });
+  expect(signal.aborted).toBe(true);
+  expect(second.watchingAdvertisements).toBe(false);
+});
+
+it("aborts pending watches, releases forgotten devices and leaves unsupported methods absent", async () => {
+  const native = advertisingDevice();
+  native.watchAdvertisements.mockImplementationOnce(() => new Promise(() => {}));
+  const { scope } = setup("bluetooth", native);
+  const device = await scope("meter", queueMicrotask).requestDevice({ acceptAllDevices: true });
+  const controller = new AbortController();
+  const pending = device.watchAdvertisements({ signal: controller.signal });
+  await expect(device.watchAdvertisements()).rejects.toMatchObject({ name: "InvalidStateError" });
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await expect(device.watchAdvertisements({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(native.watchAdvertisements.mock.calls[0][0]?.signal?.aborted).toBe(true);
+  await device.watchAdvertisements();
+  expect(device.watchingAdvertisements).toBe(true);
+  await device.forget();
+  expect(device.watchingAdvertisements).toBe(false);
+  expect(native.watchAdvertisements.mock.calls[1][0]?.signal?.aborted).toBe(true);
+  const basic = setup("bluetooth", new EventTarget()).scope("basic");
+  expect("requestLEScan" in basic).toBe(false);
+  expect("watchAdvertisements" in await basic.requestDevice({ acceptAllDevices: true })).toBe(false);
+});
+
+it("filters multiplexed LE scans by service, name and masked data without granting GATT access", async () => {
+  const device = advertisingDevice();
+  const stop = vi.fn();
+  const { native, permissions, scope } = setup("bluetooth", device, { requestLEScan: async () => ({ active: true, stop }) });
+  const first = scope("a"), second = scope("b");
+  const a = vi.fn(), b = vi.fn();
+  first.addEventListener("advertisementreceived", a);
+  second.addEventListener("advertisementreceived", b);
+  const scan = await first.requestLEScan({ filters: [{
+    namePrefix: "Me", services: ["battery"], serviceData: [{ service: "battery", dataPrefix: Uint8Array.of(0x2a) }],
+    manufacturerData: [{ companyIdentifier: 1, dataPrefix: Uint8Array.of(0x20), mask: Uint8Array.of(0xf0) }],
+  }] });
+  const all = await second.requestLEScan({ acceptAllAdvertisements: true, keepRepeatedDevices: true });
+  native.dispatchEvent(advertisement(device, "Other"));
+  native.dispatchEvent(advertisement(device));
+  native.dispatchEvent(advertisement(device));
+  expect(a).toHaveBeenCalledOnce();
+  expect(b).toHaveBeenCalledTimes(3);
+  const event = a.mock.calls[0][0];
+  expect(event.device.id).not.toBe(device.id);
+  expect(event.device.id).not.toBe(b.mock.calls[0][0].device.id);
+  expect(event.device.gatt).toBeNull();
+  expect(await first.getDevices()).toEqual([]);
+  expect([...event.manufacturerData.keys()]).toEqual([1]);
+  expect(event.uuids).toEqual(["battery"]);
+  expect(b.mock.calls[0][0].device).toBe(b.mock.calls[1][0].device);
+  scan.stop();
+  expect(scan.active).toBe(false);
+  expect(all.active).toBe(true);
+  permissions.revoke({ source: [{ id: "b", name: "b" }], capability: "bluetoothScan" });
+  expect(all.active).toBe(false);
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
+it("never starts a denied scan and stops a late native scan after revocation", async () => {
+  const deferred = Promise.withResolvers<{ active: boolean; stop(): void }>();
+  const requestLEScan = vi.fn(() => deferred.promise);
+  const { ask, scope, permissions } = setup("bluetooth", advertisingDevice(), { requestLEScan });
+  const manager = scope("a");
+  ask.mockResolvedValueOnce({ allow: false, remember: false });
+  await expect(manager.requestLEScan({ acceptAllAdvertisements: true })).rejects.toMatchObject({ name: "NotAllowedError" });
+  expect(requestLEScan).not.toHaveBeenCalled();
+  const pending = manager.requestLEScan({ acceptAllAdvertisements: true });
+  await vi.waitFor(() => expect(requestLEScan).toHaveBeenCalledOnce());
+  permissions.revoke({ source: [{ id: "a", name: "a" }], capability: "bluetoothScan" });
+  await expect(pending).rejects.toMatchObject({ name: "NotAllowedError" });
+  const stop = vi.fn();
+  deferred.resolve({ active: true, stop });
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+});
 
 it("can reconnect immediately when Bluetooth responses cross an asynchronous boundary", async () => {
   const gatt = { async connect() { return this; }, disconnect() {} };

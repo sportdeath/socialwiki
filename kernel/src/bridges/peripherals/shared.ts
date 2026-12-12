@@ -30,12 +30,15 @@ export type PeripheralFeatures = {
   bluetooth?: boolean;
   bluetoothList?: boolean;
   bluetoothAvailability?: boolean;
+  bluetoothScan?: boolean;
   midi?: boolean;
   nfc?: boolean;
   nfcLock?: boolean;
   gamepad?: boolean;
   vibration?: boolean;
   sensors?: string[];
+  motion?: string[];
+  xr?: boolean;
   enumerateDevices?: boolean;
   filePickers?: string[];
   notifications?: { properties: string[]; maxActions?: number };
