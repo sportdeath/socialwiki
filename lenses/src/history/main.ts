@@ -43,8 +43,8 @@ import { siteChannels } from "../utils/site-channel";
 
 const { composeAddress, composeQuery, parseAddress } = window.route;
 
-function emitLensOutput(status: string, srcdoc?: string) {
-  window.emit("sw-lens-output", { status, srcdoc });
+function emitLensOutput(status: string, srcdoc?: string, baseDocument?: string) {
+  window.emit("sw-lens-output", { status, srcdoc, baseDocument });
 }
 
 function setup() {
@@ -83,7 +83,7 @@ function setup() {
     if (status === "ok") {
       if (typeof srcdoc !== "string") return;
       previewHtml.value = srcdoc;
-      emitLensOutput("ok", srcdoc);
+      emitLensOutput("ok", srcdoc, effectiveSelectedSiteVersion.value?.value.document);
     } else {
       previewHtml.value = "";
       emitLensOutput(status);
@@ -306,6 +306,8 @@ function setup() {
         composeQuery(
           new URLSearchParams({
             draft: previewHtml.value,
+            ...(effectiveSelectedSiteVersion.value
+              ? { baseDocument: effectiveSelectedSiteVersion.value.value.document } : {}),
           }),
           composeAddress(siteName.value, siteQuery.value),
         ),

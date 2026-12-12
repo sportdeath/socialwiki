@@ -8,7 +8,7 @@ import {
 } from "../../utils/site-versions";
 import DialogFrame from "../../utils/DialogFrame/main";
 import { siteChannels } from "../../utils/site-channel";
-type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; publishing: boolean; emptySource: boolean };
+type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; baseDocument: string | null; publishing: boolean; emptySource: boolean };
 type Emit = {
     (event: "publish", siteName: string, summary: string,
         versions: SiteVersionObject[]): void;
@@ -29,19 +29,30 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     const publishAudienceConfirmed = ref(false);
     const emptyConfirmed = ref(false);
     watch([() => props.emptySource, publishDialogSiteName], () => { emptyConfirmed.value = false; }, { flush: "sync" });
-    const publishRequested = ref(false);
+    const checkingVersions = ref(false);
     const normalizedPublishSiteName = computed(() =>
         publishDialogSiteName.value.trim(),
     );
     const normalizedPublishSummary = computed(() =>
         publishDialogSummary.value.trim(),
     );
-    const { objects: publishedVersions, error: discoveryError, isFirstPoll } =
+    const { objects: publishedVersions, error: discoveryError, isFirstPoll, poll } =
         useGraffitiDiscover(
             () => normalizedPublishSiteName.value
                 ? siteChannels(normalizedPublishSiteName.value) : [],
             () => siteVersionsSchema(normalizedPublishSiteName.value),
         );
+    const versions = computed(() => sortSiteVersions(
+        normalizeSiteVersions(publishedVersions.value, normalizedPublishSiteName.value),
+    ));
+    const latest = computed(() => versions.value[0]);
+    const conflict = computed(() => !isFirstPoll.value && !props.sourceSiteName &&
+        normalizedPublishSiteName.value === props.siteName && props.baseDocument !== null &&
+        (latest.value?.value.document ?? "") !== props.baseDocument);
+    // Acknowledgment applies to the version the author reviewed.
+    watch(() => conflict.value ? latest.value?.url ?? "" : null, () => {
+        publishAudienceConfirmed.value = false;
+    }, { flush: "sync" });
     const previewSiteName = ref(normalizedPublishSiteName.value);
     const previewStatus = ref<"loading" | "ok" | "not-found" | "error">("loading");
     watch(normalizedPublishSiteName, (name, _previousName, onCleanup) => {
@@ -63,21 +74,13 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
             publishAudienceConfirmed.value = false;
         }
     });
-    watch([publishDialogSiteName, publishDialogSummary, publishAudienceConfirmed], () => {
-        publishRequested.value = false;
-    }, { flush: "sync" });
-    watch(isFirstPoll, (loading) => {
-        if (!loading && publishRequested.value && open.value) {
-            publishRequested.value = false;
-            publish();
-        }
-    });
 
     onMounted(async () => {
         await nextTick();
         publishSummaryInput.value?.focus();
     });
     function cancelPublishDialog() {
+        publishAudienceConfirmed.value = false;
         if (!props.publishing) open.value = false;
     }
     function selectAllPublishSiteName(event: FocusEvent | MouseEvent) {
@@ -97,22 +100,17 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         }
     }
 
-    function publish() {
-        if (props.publishing || (props.emptySource && !emptyConfirmed.value)) return;
-        const name = normalizedPublishSiteName.value;
-        // Use the versions found by the initial discovery, including partial results.
-        const versions = sortSiteVersions(
-            normalizeSiteVersions(publishedVersions.value, name),
-        );
-        emit("publish", name, normalizedPublishSummary.value, versions);
-    }
-    function submitPublishDialog() {
-        if (props.publishing) return;
-        if (isFirstPoll.value) {
-            publishRequested.value = true;
-            return;
+    async function submitPublishDialog() {
+        if (props.publishing || checkingVersions.value || (props.emptySource && !emptyConfirmed.value)) return;
+        checkingVersions.value = true;
+        try {
+            await poll();
+            if (!open.value || isFirstPoll.value || discoveryError.value || !publishAudienceConfirmed.value) return;
+            if (props.emptySource && !emptyConfirmed.value) return;
+            emit("publish", normalizedPublishSiteName.value, normalizedPublishSummary.value, versions.value);
+        } finally {
+            checkingVersions.value = false;
         }
-        publish();
     }
     return {
         open,
@@ -120,7 +118,9 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         publishDialogSummary,
         publishAudienceConfirmed,
         emptyConfirmed,
-        publishRequested,
+        checkingVersions,
+        conflict,
+        latest,
         normalizedPublishSiteName,
         publishSiteHref,
         previewShowsSite,
@@ -142,6 +142,7 @@ export default defineComponent({
         modelValue: { type: Boolean, required: true },
         siteName: { type: String, required: true },
         sourceSiteName: { type: String, default: "" },
+        baseDocument: { type: String, default: null },
         publishing: { type: Boolean, required: true },
         emptySource: { type: Boolean, default: false },
     },

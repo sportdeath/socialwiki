@@ -452,6 +452,8 @@ Transclusion is including one Social.Wiki document within another.
 - A custom View lens selects which versions and publishers to trust. It transcludes the selected HTML with the site's query, `route=""`, and `autosize="inherit"`.
 - Every lens reports `window.emit("sw-lens-output", { status, srcdoc })`, where `status` is `"loading"`, `"ok"`, `"not-found"`, or `"error"`. On `"ok"`, `srcdoc` is the source HTML displayed or edited. For asynchronous resolution, emit `"loading"` first and ignore stale results. If forwarding child events, consume their `sw-lens-output` rather than reporting it as the lens's own.
 
+When a lens displays a published version, it can include `baseDocument` (the HTML media URL) in its successful `sw-lens-output` event. The default browser passes it to Edit so authors can see when their draft is based on an older publication.
+
 #### Custom navigation
 
 - Links and `window.navigate()` in an embedded document send navigation requests to its parent. By default, the requesting element's `route` attribute controls how they are handled.

@@ -99,6 +99,7 @@
             :site-name="selectedPath === 'duplicate' ? duplicatePublishName : siteName"
             :source-site-name="selectedPath === 'duplicate' ? siteName : ''"
             :empty-source="!editorHtml.trim()"
+            :base-document="editParams.get('baseDocument')"
             :publishing="publishing"
             @publish="submitPublishDialog"
         ></publish-dialog>
