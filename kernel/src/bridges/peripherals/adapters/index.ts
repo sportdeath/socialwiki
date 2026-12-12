@@ -16,6 +16,8 @@ import { installMidi } from "./midi/child";
 import { createNfcAdapter } from "./nfc/host";
 import { installNfc } from "./nfc/child";
 import { createSensorAdapter, installSensors } from "./sensors";
+import { createMotionAdapter, installMotion } from "./motion";
+import { createXRAdapter, installXR } from "./xr";
 import { createGamepadAdapter, installGamepads } from "./gamepads";
 import { createVibrationAdapter, installVibration } from "./vibration";
 
@@ -39,6 +41,8 @@ export function createHostAdapters(): ReadonlyMap<string, HostAdapter> {
     ["midi", createMidiAdapter()],
     ["nfc", createNfcAdapter()],
     ["sensor", createSensorAdapter()],
+    ["motion", createMotionAdapter()],
+    ["xr", createXRAdapter()],
     ["gamepad", createGamepadAdapter()],
     ["vibration", createVibrationAdapter()],
     ["file-system", createFileSystemAdapter()],
@@ -55,6 +59,8 @@ export function installPeripheralAdapters(service: PeripheralsService) {
   installMidi(service);
   installNfc(service);
   installSensors(service);
+  installMotion(service);
+  installXR(service);
   installGamepads(service);
   installVibration(service);
   installFileSystemAdapter(service);

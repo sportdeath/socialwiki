@@ -1,5 +1,5 @@
 import type { HostAdapter, PeripheralSession, PeripheralsService } from "../shared";
-import { expose } from "./events";
+import { expose, watchWindowEvent } from "./events";
 import { serializeError } from "./errors";
 
 type Snapshot = Omit<Gamepad, "vibrationActuator"> & { effects?: string[] };
@@ -103,18 +103,43 @@ export function gamepadReader(service: PeripheralsService, target = window) {
     });
     for (const pad of added) notify("gamepadconnected", pad);
   }
-  return () => {
+  let polling = false;
+  let observers = 0;
+  function stop() {
+    session?.stop();
+    session = undefined;
+    receive([]);
+    target.removeEventListener("pagehide", stop);
+  }
+  function start() {
     if (!session) {
       session = service.start({ source: [], capability: "gamepad", method: "getGamepads", args: [] }, event => {
         receive(event.type === "data" ? event.value as (Snapshot | null)[] : []);
       });
-      target.addEventListener("pagehide", () => { session?.stop(); receive([]); }, { once: true });
+      target.addEventListener("pagehide", stop, { once: true });
     }
+  }
+  function observe() {
+    ++observers;
+    start();
+    return () => {
+      observers--;
+      if (!observers && !polling) stop();
+    };
+  }
+  function read() {
     // getGamepads is synchronous. Poll the latest authorized snapshots.
+    polling = true;
+    start();
     return pads.slice();
-  };
+  }
+  return { read, observe };
 }
 
 export function installGamepads(service: PeripheralsService) {
-  if (service.features.gamepad) expose(navigator, "getGamepads", gamepadReader(service));
+  if (!service.features.gamepad) return;
+  const { read, observe } = gamepadReader(service);
+  expose(navigator, "getGamepads", read);
+  watchWindowEvent("gamepadconnected", observe);
+  watchWindowEvent("gamepaddisconnected", observe);
 }

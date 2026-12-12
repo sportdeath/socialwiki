@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createGamepadAdapter, gamepadReader } from "../src/bridges/peripherals/adapters/gamepads";
 import { createSensorAdapter, sensorClass } from "../src/bridges/peripherals/adapters/sensors";
+import { watchWindowEvent } from "../src/bridges/peripherals/adapters/events";
 import { createVibrationAdapter, vibrationControl } from "../src/bridges/peripherals/adapters/vibration";
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
@@ -83,7 +84,7 @@ it("polls scoped gamepads synchronously, forwards rumble and releases active mot
     buttons: [{ pressed: true, touched: true, value: 1 }], axes: [0.5], vibrationActuator: motor };
   const read = vi.fn(() => [device as unknown as Gamepad, null]);
   const { service, revoke } = setup("gamepad", createGamepadAdapter(read));
-  const poll = gamepadReader(service);
+  const { read: poll } = gamepadReader(service);
   const connected = new Promise(resolve => window.addEventListener("gamepadconnected", resolve, { once: true }));
   const disconnected = vi.fn();
   window.addEventListener("gamepaddisconnected", disconnected, { once: true });
@@ -104,6 +105,45 @@ it("polls scoped gamepads synchronously, forwards rumble and releases active mot
   expect(poll()).toEqual([]);
   expect(disconnected).toHaveBeenCalledOnce();
   expect(first.connected).toBe(false);
+});
+
+it("starts gamepad delivery for listeners and keeps the first snapshot visible in a once callback", async () => {
+  const target = new EventTarget() as Window;
+  const pad = { id: "Gamepad", index: 0, connected: true, buttons: [], axes: [], timestamp: 1 };
+  const { service, ask } = setup("gamepad", createGamepadAdapter(() => [pad as unknown as Gamepad]));
+  const { read, observe } = gamepadReader(service, target);
+  watchWindowEvent("gamepadconnected", observe, target);
+  const event = await new Promise(resolve => {
+    target.addEventListener("gamepadconnected", e => resolve([e.gamepad, read()[0]]), { once: true });
+  });
+  expect(event).toMatchObject([pad, pad]);
+  expect(ask).toHaveBeenCalledOnce();
+  target.dispatchEvent(new Event("pagehide"));
+});
+
+it("shares one subscription across listener styles until the last listener leaves", () => {
+  const target = new EventTarget() as Window;
+  const stop = vi.fn(), start = vi.fn(() => stop);
+  const signal = new AbortController();
+  watchWindowEvent("gamepadconnected", start, target);
+  const listener = { handleEvent: vi.fn() };
+  const other = new EventTarget();
+  target.addEventListener.call(other, "gamepadconnected", listener);
+  other.dispatchEvent(new Event("gamepadconnected"));
+  expect(listener.handleEvent).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+  listener.handleEvent.mockClear();
+  target.addEventListener("gamepadconnected", listener, { signal: signal.signal });
+  target.addEventListener("gamepadconnected", listener);
+  target.ongamepadconnected = vi.fn();
+  target.dispatchEvent(new Event("gamepadconnected"));
+  expect(listener.handleEvent).toHaveBeenCalledOnce();
+  expect(target.ongamepadconnected).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+  signal.abort();
+  expect(stop).not.toHaveBeenCalled();
+  target.ongamepadconnected = null;
+  expect(stop).toHaveBeenCalledOnce();
 });
 
 it("cancelling a vibration cannot stop a different frame's newer pattern", async () => {
