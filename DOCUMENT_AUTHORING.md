@@ -58,7 +58,7 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
   - Camera and microphone via `navigator.mediaDevices.getUserMedia()`
   - Screen sharing via `navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })` from a click. The selected surface may have no audio track.
-  - Speaker selection via `navigator.mediaDevices.selectAudioOutput()` from a click, then `await mediaElement.setSinkId(device.deviceId)` on an audio or video element.
+  - For URL or blob playback, call `navigator.mediaDevices.selectAudioOutput()` from a click, then `await mediaElement.setSinkId(device.deviceId)`. Live `srcObject` streams require the default speaker (`await mediaElement.setSinkId("")`).
   - Serial, USB and HID devices via `navigator.serial.requestPort()`, `navigator.usb.requestDevice()` and `navigator.hid.requestDevice()` from a click. Pass the device filters the native API requires and close the device when finished.
   - Bluetooth Low Energy via `navigator.bluetooth.requestDevice()` from a click. Include each GATT service in `filters` or `optionalServices`, connect with `await device.gatt.connect()` and disconnect when done.
   - Musical instruments via `await navigator.requestMIDIAccess()`. Use `inputs` for MIDI messages and `outputs` to send them. Request `{ sysex: true }` only if the device requires System Exclusive messages.

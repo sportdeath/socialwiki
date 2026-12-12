@@ -1,19 +1,67 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { installAudioOutput } from "../src/bridges/peripherals/adapters/media/output-child";
 import { createOutputAdapter } from "../src/bridges/peripherals/adapters/media/output-host";
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
-import type { PeripheralUpdate } from "../src/bridges/peripherals/shared";
+import type { PeripheralsService, PeripheralUpdate } from "../src/bridges/peripherals/shared";
 
-const sinkId = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "setSinkId");
+vi.mock("../src/bridges/peripherals/adapters/media/audio", () => ({
+  createAudioEndpoint: () => ({
+    context: { destination: {}, createMediaElementSource: () => ({ connect() {}, disconnect() {} }) },
+    ready: Promise.resolve(), stop() {},
+    node: () => ({ port: { postMessage() {} }, connect() {}, disconnect() {} }),
+  }),
+}));
+
+const prototype = HTMLMediaElement.prototype;
+const original = new Map(["setSinkId", "sinkId"].map(key => [key, Object.getOwnPropertyDescriptor(prototype, key)]));
 beforeEach(() => {
   Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", { configurable: true, value: async () => {} });
   vi.stubGlobal("AudioWorkletNode", class {});
 });
 afterEach(() => {
   window.dispatchEvent(new Event("pagehide"));
-  if (sinkId) Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", sinkId);
-  else Reflect.deleteProperty(HTMLMediaElement.prototype, "setSinkId");
+  for (const [key, descriptor] of original) {
+    if (descriptor) Object.defineProperty(prototype, key, descriptor);
+    else Reflect.deleteProperty(prototype, key);
+  }
   vi.unstubAllGlobals();
+});
+
+it("rejects live streams assigned before, during or after speaker routing and restores default playback", async () => {
+  const stop = vi.fn();
+  const start = vi.fn<PeripheralsService["start"]>((request, update) => {
+    const value = request.method === "select" ? { deviceId: "desk" } : { close() {} };
+    queueMicrotask(() => update({ type: "data", value }));
+    return { stop };
+  });
+  const devices = new EventTarget() as EventTarget & { selectAudioOutput(): Promise<MediaDeviceInfo> };
+  installAudioOutput({ features: { audioOutput: true }, start }, devices);
+  const { deviceId } = await devices.selectAudioOutput();
+  const stream = new MediaStream();
+  const audio = new Audio();
+  audio.srcObject = stream;
+  await expect(audio.setSinkId(deviceId)).rejects.toMatchObject({ name: "NotSupportedError" });
+  expect(start).toHaveBeenCalledOnce();
+
+  audio.srcObject = null;
+  const pending = audio.setSinkId(deviceId);
+  audio.srcObject = stream;
+  await expect(pending).rejects.toMatchObject({ name: "NotSupportedError" });
+  expect(stop).toHaveBeenCalledOnce();
+
+  audio.srcObject = null;
+  await audio.setSinkId(deviceId);
+  expect(() => { audio.srcObject = stream; }).toThrow(/default speaker/);
+  expect(audio.srcObject).toBeNull();
+  expect(audio.sinkId).toBe(deviceId);
+  const other = new Audio();
+  other.srcObject = stream;
+  expect(other.srcObject).toBe(stream);
+  await audio.setSinkId("");
+  expect(Object.hasOwn(audio, "srcObject")).toBe(false);
+  audio.srcObject = stream;
+  expect(audio.srcObject).toBe(stream);
 });
 
 it("scopes selected speaker IDs, allows one-time selection and revokes the active route", async () => {

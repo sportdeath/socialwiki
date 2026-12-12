@@ -277,6 +277,12 @@ The element sends audio over the PCM bridge to the selected host speaker.
 Web Audio requires readable media, including CORS permission for cross-origin
 URLs. An empty sink ID returns playback to the default device.
 
+Live `MediaStream` playback through `srcObject` requires the default speaker.
+`setSinkId(id)` rejects with `NotSupportedError` for a stream. Assigning a
+stream while a speaker is selected throws the same error. Call
+`await audio.setSinkId("")` before assigning a stream. Recorded audio can
+use a blob URL in `audio.src` with normal pause, mute and volume controls.
+
 ### Serial, USB and HID
 
 Call the native-shaped chooser in response to a click. The trusted host opens
