@@ -261,112 +261,6 @@ Limits of API transparency:
   constraints if a concrete use case warrants the additional complexity.
 - `enabled` operates on receiving tracks. Disabling them silences/hides their
   output but does not release the host device. Use stop.
-- The mediaDevices facade implements EventTarget.
-
-### Screen sharing and audio output
-
-Call `getDisplayMedia()` during a click. The browser chooses a screen, window
-or tab at the trusted host. Video and any audio supplied by that surface use
-the same video-frame and PCM transports as camera and microphone. Stopping
-tracks, navigating away or revoking screen-sharing permission ends capture.
-
-Call `selectAudioOutput()` from a click, then pass its scoped `deviceId` to
-`audio.setSinkId(id)` or `video.setSinkId(id)`. When the browser supplies
-only `setSinkId()`, the host shows a chooser of the speakers it can enumerate.
-The element sends audio over the PCM bridge to the selected host speaker.
-Web Audio requires readable media, including CORS permission for cross-origin
-URLs. An empty sink ID returns playback to the default device.
-
-Live `MediaStream` playback through `srcObject` requires the default speaker.
-`setSinkId(id)` rejects with `NotSupportedError` for a stream. Assigning a
-stream while a speaker is selected throws the same error. Call
-`await audio.setSinkId("")` before assigning a stream. Recorded audio can
-use a blob URL in `audio.src` with normal pause, mute and volume controls.
-
-### Serial, USB and HID
-
-Call the native-shaped chooser in response to a click. The trusted host opens
-the browser's chooser. Each document scope can enumerate only its own
-selections in this host tab. A device can be open in one document at a time.
-Serial ports expose readable and writable byte streams and modem signals.
-USB devices expose configurations, interfaces, and transfer methods. HID
-devices accept output and feature reports and emit input reports.
-`forget()` clears the wiki scope's selection. Revocation and frame teardown
-release open devices and cancel active serial streams.
-
-### Bluetooth Low Energy
-
-Start [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth)
-from a click. The device chooser and permission scope are shared with the other
-hardware adapters. Each document scope sees only devices it has selected in
-this tab. The host filters GATT services against that scope's requested UUIDs,
-even if the browser previously granted this origin more services.
-
-```js
-const device = await navigator.bluetooth.requestDevice({
-  filters: [{ services: ["battery_service"] }],
-});
-const server = await device.gatt.connect();
-try {
-  const battery = await server.getPrimaryService("battery_service");
-  const level = await battery.getCharacteristic("battery_level");
-  console.log((await level.readValue()).getUint8(0));
-} finally {
-  server.disconnect();
-}
-```
-
-The adapter supports primary and included services, characteristics,
-descriptors, reads, writes, notifications and disconnect events. Only methods
-the browser supports appear on each attribute. Reacquire attributes after
-reconnecting. `getDevices()` and `getAvailability()` depend on browser support.
-Advertisement scanning and Bluetooth Classic are outside this adapter.
-
-### MIDI
-
-Use [Web MIDI](https://www.w3.org/TR/webmidi/) through
-`navigator.requestMIDIAccess()`. Access covers the ports the browser exposes
-to that session. `{ sysex: true }` requires an additional System Exclusive
-grant. Adding a `midimessage` listener opens the input. Access and port objects
-deliver `statechange` events. Use `output.send(bytes, timestamp)` for scheduled
-messages. Timestamps are translated between the frame and host clocks, but
-messages still have to cross the bridge before the scheduled time. Synchronous
-`send()` cannot report a later host error. Teardown clears pending output when
-the host supports `clear()` and closes the ports used by the session.
-
-### NFC
-
-The [Web NFC](https://developer.chrome.com/docs/capabilities/nfc) adapter
-uses NDEF tags. Start `scan({ signal })` or `write(message, { signal })` from
-a click. Abort the signal to cancel the operation. Reading events carry the
-serial number and records, including nested records via `toRecords()`.
-Scanning and writing use separate permissions. Where available,
-`makeReadOnly()` permanently locks a tag. The host asks every time and
-never saves approval for this operation.
-
-### Gamepads, vibration and sensors
-
-The first `navigator.getGamepads()` starts authorization and returns an
-empty list. Subsequent calls return the latest [gamepad](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API)
-snapshots. Register connection listeners and make that first call to begin
-receiving events. The host samples visible pages while controllers are present.
-Use `vibrationActuator.playEffect()` and `reset()` where available.
-
-Device vibration has a separate grant. A `true` return from
-`navigator.vibrate()` means the request was queued. Permission and hardware
-results arrive asynchronously. Passing zero stops this document's pattern.
-
-The [Generic Sensor API](https://developer.mozilla.org/en-US/docs/Web/API/Sensor_APIs)
-adapter exposes supported accelerometer, linear acceleration, gravity,
-gyroscope, magnetometer, ambient light and absolute or relative orientation
-constructors. Call `start()` and listen for `activate`, `reading` and `error`.
-Orientation requires access to each underlying sensor. Stopping or revoking
-access clears cached readings. The bridge does not synthesize legacy
-`devicemotion` or `deviceorientation` events.
-
-All of these APIs depend on native browser support and device availability.
-The objects in the calling frame are local facades. Rely on their methods and
-events rather than native class identity.
 
 The [manual media fixture](../../../test/browser/audio/README.md) exercises both
 paths through nested sandboxed frames using the real kernel and browser APIs.
@@ -374,6 +268,22 @@ paths through nested sandboxed frames using the real kernel and browser APIs.
 The [media capture specification](https://www.w3.org/TR/mediacapture-streams/)
 and [canvas capture specification](https://w3c.github.io/mediacapture-fromelement/)
 define the native stream APIs. Browser media tests are manual.
+
+## Device bridge differences
+
+Bridged device objects can have different prototypes from their native counterparts.
+
+| API | What the bridge changes |
+| --- | --- |
+| Screen sharing | Reuses the camera and microphone transports, including their timing limits. Capture handles are unavailable. |
+| Speaker selection | The bridge routes media elements only. Live `srcObject` streams require the default speaker. Call `await audio.setSinkId("")` before assigning one. |
+| Serial, USB, HID | Each scope lists only devices it chose in this tab. One document can open a device at a time. |
+| Bluetooth LE | GATT access is limited to services granted to this scope. Advertisement scanning is unavailable. |
+| MIDI | The host asks separately for System Exclusive. Synchronous `send()` cannot report later host errors. |
+| NFC | Scanning and writing have separate grants. Locking a tag requires confirmation every time. |
+| Gamepads | The first `getGamepads()` starts authorization and returns an empty list. Later calls read the latest snapshot. |
+| Vibration | A `true` result means the request was queued. |
+| Generic Sensors | The bridge does not generate `devicemotion` or `deviceorientation` events. |
 
 ## Manual demo
 

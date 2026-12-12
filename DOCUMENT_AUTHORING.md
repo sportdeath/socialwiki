@@ -53,31 +53,19 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
 
 The document runs in a sandboxed originless iframe. Some browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
 
-- You MAY use the following when available; some require user permission or interaction:
+- You MAY use the following features when available.
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
-  - Camera and microphone via `navigator.mediaDevices.getUserMedia()`
-  - Screen sharing via `navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })` from a click. The selected surface may have no audio track.
-  - For URL or blob playback, call `navigator.mediaDevices.selectAudioOutput()` from a click, then `await mediaElement.setSinkId(device.deviceId)`. Live `srcObject` streams require the default speaker (`await mediaElement.setSinkId("")`).
-  - Serial, USB and HID devices via `navigator.serial.requestPort()`, `navigator.usb.requestDevice()` and `navigator.hid.requestDevice()` from a click. Pass the device filters the native API requires and close the device when finished.
-  - Bluetooth Low Energy via `navigator.bluetooth.requestDevice()` from a click. Include each GATT service in `filters` or `optionalServices`, connect with `await device.gatt.connect()` and disconnect when done.
-  - Musical instruments via `await navigator.requestMIDIAccess()`. Use `inputs` for MIDI messages and `outputs` to send them. Request `{ sysex: true }` only if the device requires System Exclusive messages.
-  - NFC tags via `new NDEFReader()` from a click. Listen for `reading` and `readingerror`, then call `scan({ signal })`. Abort the signal to stop scanning. Writing requires separate permission.
-  - Game controllers via `navigator.getGamepads()`. Call it once to start authorization, then listen for `gamepadconnected` and poll for changes. Check for `vibrationActuator` before using rumble.
-  - Motion, orientation, magnetic field and light via available Generic Sensor constructors such as `new Gyroscope({ frequency: 20 })`. Listen for `reading` and `error`, call `start()`, then `stop()` when done.
-  - Device vibration via `navigator.vibrate(pattern)` after interaction. Call `navigator.vibrate(0)` to cancel.
-  - Device location via `navigator.geolocation`
-  - Clipboard via `navigator.clipboard`
-  - Native sharing via `navigator.share`
-  - Keep the screen awake via `await navigator.wakeLock.request("screen")` when available. Request it from a visible page, listen for the sentinel's `release` event, and call `release()` when finished.
-  - Notifications via `Notification`
+  - Camera, microphone, screen sharing, screen wake lock and speaker selection for URL or blob playback
+  - Web Serial, WebUSB, WebHID, Web Bluetooth (BLE), Web MIDI and Web NFC
+  - Gamepads, vibration, Generic Sensors and geolocation
+  - Clipboard, Web Share and notifications
   - `crypto.randomUUID()`, `crypto.getRandomValues()` and `crypto.subtle`
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`
   - Downloads are permitted via `<a href="..." download>`
 - Do NOT use `window.location`, `window.origin`, or `window.open`
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
-- Feature-detect device APIs and handle denied requests. Available APIs depend on the host browser, OS and hardware.
 - External `fetch()` requests need the server to allow cross-origin requests; the document sends `Origin: null`.
 - Some external iframe embeds may not work, such as YouTube embeds. Test before relying on them or link instead.
 
