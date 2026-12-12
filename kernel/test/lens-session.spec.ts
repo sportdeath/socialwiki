@@ -17,11 +17,9 @@ vi.mock("../../lenses/src/utils/use-trust-context", () => ({
   useTrustContext: () => mocks.trust,
 }));
 vi.mock("../../lenses/src/utils/site-versions", () => ({
-  siteStateSchema: () => ({}), normalizeSiteVersions: (values: unknown) => values,
-  sortSiteVersions: (values: unknown) => values, pickVersion: (values: any[]) => values[0],
+  siteStateSchema: () => ({}), selectSiteVersion: (values: any[]) => values[0],
   getSiteVersions: mocks.getSiteVersions,
 }));
-vi.mock("../../lenses/src/utils/protection", () => ({ sortProtectionHistory: () => [] }));
 vi.mock("../src/bridges/resolution/document", () => ({ loadDocument: mocks.loadDocument }));
 
 beforeEach(() => {

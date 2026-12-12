@@ -6,7 +6,8 @@ import type {
   GraffitiSession,
   JSONSchema,
 } from "@graffiti-garden/api";
-import { confirmationSchema, isConfirmedOrLegacy, protectionSchema } from "./schemas";
+import { confirmationSchema, isConfirmedOrLegacy, isProtectionObject, protectionSchema } from "./schemas";
+import { sortProtectionHistory } from "./protection";
 import { siteChannel, siteChannels } from "./site-channel";
 
 export function siteVersionSchema(siteName: string) {
@@ -32,6 +33,20 @@ export function siteVersionSchema(siteName: string) {
 
 export type SiteVersionSchema = ReturnType<typeof siteVersionSchema>;
 export type SiteVersionObject = GraffitiObject<SiteVersionSchema>;
+
+/** Choose the publication that View displays for this set of trusted editors. */
+export function selectSiteVersion(
+  objects: GraffitiObjectBase[],
+  siteName: string,
+  trustedEditors: string[],
+) {
+  const versions = sortSiteVersions(normalizeSiteVersions(objects, siteName));
+  const protections = objects.filter(isProtectionObject).filter(
+    object => object.value["site name"] === siteName,
+  );
+  const protection = sortProtectionHistory(protections, trustedEditors).at(0);
+  return pickVersion(versions, trustedEditors, protection?.value.action === "Protect site");
+}
 
 // Existing publications remain discoverable under their original record URLs.
 function legacySiteVersionSchema(siteName: string) {

@@ -44,6 +44,14 @@ npm run dev
 Then open <http://localhost:5173> in your browser where you will see the Social.Wiki browser.
 You can also open <http://localhost:5173/wikify-example.html> for the Wikify example.
 
+To read a public site's source from this checkout, pass its site name to `read-site`:
+
+```sh
+npm run --silent read-site -- mypage > mypage.html
+```
+
+This writes the HTML selected by the default, signed-out View lens to standard output. The command uses Graffiti's public discovery and media APIs and respects site protection. To publish your changes, open the site in Social.Wiki and use the Edit lens's local file workflow.
+
 Building will automatically happen when you push changes to GitHub, but you can also build locally with:
 
 ```bash
