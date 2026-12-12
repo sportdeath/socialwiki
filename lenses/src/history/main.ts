@@ -74,18 +74,20 @@ function setup() {
   window.addEventListener("querychange", onQueryChange);
   if (window.address !== undefined) onQueryChange();
 
-  const previewHtml = ref("");
+  const previewDraft = ref<{ draft: string; baseDocument: string }>();
 
   function onPreviewOutput(event: CustomEvent<unknown>) {
     if (typeof event.detail !== "object" || event.detail === null) return;
-    const { status, srcdoc } = event.detail as Record<string, unknown>;
+    const { status, srcdoc, baseDocument } = event.detail as Record<string, unknown>;
     if (typeof status !== "string") return;
     if (status === "ok") {
       if (typeof srcdoc !== "string") return;
-      previewHtml.value = srcdoc;
-      emitLensOutput("ok", srcdoc, effectiveSelectedSiteVersion.value?.value.document);
+      const selected = effectiveSelectedSiteVersion.value?.value.document;
+      if (!selected || (baseDocument !== undefined && baseDocument !== selected)) return;
+      previewDraft.value = { draft: srcdoc, baseDocument: selected };
+      emitLensOutput("ok", srcdoc, selected);
     } else {
-      previewHtml.value = "";
+      previewDraft.value = undefined;
       emitLensOutput(status);
     }
   }
@@ -301,14 +303,11 @@ function setup() {
   );
   const editAddress = computed(
     () =>
+      previewDraft.value &&
       `#/${composeAddress(
         "e",
         composeQuery(
-          new URLSearchParams({
-            draft: previewHtml.value,
-            ...(effectiveSelectedSiteVersion.value
-              ? { baseDocument: effectiveSelectedSiteVersion.value.value.document } : {}),
-          }),
+          new URLSearchParams(previewDraft.value),
           composeAddress(siteName.value, siteQuery.value),
         ),
       )}`,
@@ -442,7 +441,7 @@ function setup() {
     () => {
       // The previous version is no longer the document shown by History,
       // even while the replacement View lens is still loading.
-      previewHtml.value = "";
+      previewDraft.value = undefined;
       emitLensOutput("loading");
     },
     { immediate: true },
