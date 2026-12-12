@@ -23,15 +23,7 @@ export function installNavigationParent(
   let redirectNotice: HTMLElement | undefined;
   let dismissedRedirect = false;
 
-  function navigate(to: string) {
-    if (!to.startsWith("?")) {
-      redirectNotice?.remove();
-      redirectNotice = undefined;
-    }
-    dispatchNavigation(to, host, () => handleDefaultNavigation(host, to));
-  }
-
-  function offerRedirect(to: string) {
+  function offerRedirect(to: string, followRequest: () => void) {
     if (redirectNotice || dismissedRedirect) return;
     const notice = document.createElement("aside");
     notice.className = "redirect-notice";
@@ -40,7 +32,11 @@ export function installNavigationParent(
     message.textContent = `This page wants to open ${to}`;
     const follow = document.createElement("button");
     follow.textContent = "Follow redirect";
-    follow.onclick = () => navigate(to);
+    follow.onclick = () => {
+      notice.remove();
+      redirectNotice = undefined;
+      followRequest();
+    };
     const stay = document.createElement("button");
     stay.textContent = "Stay here";
     stay.onclick = () => {
@@ -67,7 +63,7 @@ export function installNavigationParent(
 
   const stopRouteUpdates = documentRoute.onDocumentRouteChange(sendQuery);
 
-  const stopListening = events.listen((event) => {
+  function receive(event: CustomEvent<unknown>) {
     if (event.type === NAVIGATE_EVENT) {
       const payload = event.detail;
       if (typeof payload !== "object" || payload === null) return;
@@ -75,14 +71,9 @@ export function installNavigationParent(
       if (typeof to !== "string") return;
 
       event.preventDefault();
-      // Relative queries update state inside the displayed document. Hold an
-      // outgoing redirect if the user hasn't just interacted with this frame.
-      if (host.hasAttribute("confirm-redirects") && !to.startsWith("?") &&
-          !(navigator.userActivation?.isActive && document.activeElement === host)) {
-        offerRedirect(to);
-      } else {
-        navigate(to);
-      }
+      dispatchNavigation(to, host, () =>
+        handleDefaultNavigation(host, to),
+      );
       return;
     }
     if (event.type !== NAVIGATION_READY_EVENT) return;
@@ -92,6 +83,21 @@ export function installNavigationParent(
     // now and push subsequent changes directly.
     ready = true;
     sendQuery();
+  }
+
+  const stopListening = events.listen((event) => {
+    const to = event.type === NAVIGATE_EVENT && (event.detail as { to?: unknown } | null)?.to;
+    if (typeof to === "string" && !to.startsWith("?")) {
+      if (host.hasAttribute("confirm-redirects") &&
+          !(navigator.userActivation?.isActive && document.activeElement === host)) {
+        event.preventDefault();
+        offerRedirect(to, () => receive(event));
+        return;
+      }
+      redirectNotice?.remove();
+      redirectNotice = undefined;
+    }
+    receive(event);
   });
 
   return {
