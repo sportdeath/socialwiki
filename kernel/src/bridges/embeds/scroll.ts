@@ -1,19 +1,73 @@
 import type { Layer } from "./frames";
 import type { Rect } from "./layout";
 
-export const SCROLL = "sw-embed-scroll";
 export type Scroll = { path: number[]; x: number; y: number };
 
-function* scrollers(frame: HTMLIFrameElement) {
+export function frameAnchor(frame: HTMLIFrameElement) {
   const root = frame.getRootNode();
-  const anchor = root instanceof ShadowRoot ? root.host : frame;
-  for (let el = anchor.parentElement; el; el = el.parentElement) {
+  return root instanceof ShadowRoot ? root.host : frame;
+}
+
+function scrolls(el: Element, overflow: string) {
+  return overflow === "auto" || overflow === "scroll" ||
+    (el === document.scrollingElement && overflow === "visible");
+}
+
+function* scrollers(frame: HTMLIFrameElement) {
+  for (let el = frameAnchor(frame).parentElement; el; el = el.parentElement) {
     const css = getComputedStyle(el);
-    const scrolls = (overflow: string) => overflow === "auto" || overflow === "scroll" ||
-      (el === document.scrollingElement && overflow === "visible");
-    const x = scrolls(css.overflowX), y = scrolls(css.overflowY);
+    const x = scrolls(el, css.overflowX), y = scrolls(el, css.overflowY);
     if (x || y) yield { el, x, y };
   }
+}
+
+function hasVisibleEmbed({ layout, content }: Layer): boolean {
+  return !!layout && (!Array.isArray(content) || content.some(hasVisibleEmbed));
+}
+
+// Native scrolling can paint the app before its new coordinates reach the
+// host. Move in the next task instead, so both frames paint the same offset.
+export function syncWheel(layers: Map<HTMLIFrameElement, Layer>, measure: () => void) {
+  let anchors: Element[] = [];
+  const wheel = (event: WheelEvent) => {
+    if (!event.cancelable || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+        !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    for (const el of event.composedPath()) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.matches("select, input:focus, [contenteditable]")) return;
+      if (el.scrollHeight <= el.clientHeight) continue;
+      const css = getComputedStyle(el);
+      if (!scrolls(el, css.overflowY)) continue;
+      if (css.scrollSnapType !== "none") return;
+      if (!anchors.some(anchor => el.contains(anchor))) return;
+      const atEdge = event.deltaY > 0
+        ? el.scrollTop + el.clientHeight >= el.scrollHeight
+        : el.scrollTop <= 0;
+      if (atEdge) {
+        // Let nested panes chain to their parent. The outer page has nowhere
+        // to chain, and its elastic bounce would leave the player behind.
+        if (el === document.scrollingElement && window.parent === window.top) event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      setTimeout(() => {
+        el.scrollBy({ left: event.deltaX, top: event.deltaY, behavior: "instant" });
+        measure();
+      }, 0);
+      return;
+    }
+  };
+  return () => {
+    const active = anchors.length > 0;
+    anchors = [];
+    for (const [frame, layer] of layers) {
+      const room = layer.layout?.scroll;
+      if (room && (room.top || room.bottom) && hasVisibleEmbed(layer)) anchors.push(frameAnchor(frame));
+    }
+    if (!active && anchors.length) window.addEventListener("wheel", wheel, { passive: false });
+    if (active && !anchors.length) window.removeEventListener("wheel", wheel);
+  };
 }
 
 export function scrollRange(frame: HTMLIFrameElement): Rect {
@@ -51,7 +105,7 @@ export function relayScroll(box: HTMLElement, player: HTMLIFrameElement, send: (
   const spacer = document.createElement("div");
   spacer.style.width = `calc(100% + ${2 * center}px)`;
   spacer.style.height = 2 * center + "px";
-  box.style.cssText += "; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; overflow-anchor: none";
+  box.style.cssText += "; overflow: auto; scrollbar-width: none; overscroll-behavior: none; overflow-anchor: none";
   player.style.position = "sticky";
   player.style.top = player.style.left = "0";
   box.append(player, spacer);

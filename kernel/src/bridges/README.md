@@ -47,7 +47,8 @@ helpers, and future guarded bridges should use the same identity logic.
 - `embeds`: renders external HTTP(S) iframes in the host while their placeholders
   stay in the document layout. Each ancestor clips its own layer and reports
   available scrolling. The provider keeps its origin and has no wiki bridges.
-  The placeholder's `contentWindow` cannot drive the provider's messaging API.
+  The app's `contentWindow.postMessage()` targets the real provider window.
+  Providers that post to `parent` reach the app over a dedicated message port.
   Geometry updates are asynchronous and approximate complex CSS effects.
 - `graffiti`: a [graffiti](https://github.com/graffiti-garden/graffiti) connection.
 - `peripherals`: a shared guarded connection for browser capabilities, with

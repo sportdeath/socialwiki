@@ -39,6 +39,12 @@ export function prepareEmbed(frame: HTMLIFrameElement, origin: string) {
 
 /** Watch both parser-created frames and frames added or retargeted by scripts. */
 export function observeFrames(visit: (frame: HTMLIFrameElement) => void, onChange: () => void) {
+  // Apps should see one load, when the provider is ready to receive messages.
+  document.addEventListener("load", event => {
+    if (event.isTrusted && event.target instanceof HTMLIFrameElement && event.target.srcdoc === placeholder) {
+      event.stopImmediatePropagation();
+    }
+  }, true);
   function scan(node: ParentNode) {
     if (node instanceof HTMLIFrameElement) visit(node);
     for (const frame of node.querySelectorAll<HTMLIFrameElement>("iframe[src]")) visit(frame);

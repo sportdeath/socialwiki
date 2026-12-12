@@ -1,4 +1,4 @@
-import { scrollRange } from "./scroll";
+import { frameAnchor, scrollRange } from "./scroll";
 
 // Rectangles are in the containing document's viewport until the final clip
 // is translated into the iframe's own coordinate system.
@@ -58,8 +58,7 @@ function covers(anchor: Element, area: Rect, modal: Element | null) {
 }
 
 export function layout(frame: HTMLIFrameElement): Layout | null {
-  const root = frame.getRootNode();
-  const anchor = root instanceof ShadowRoot ? root.host : frame;
+  const anchor = frameAnchor(frame);
   const bounds = frame.getBoundingClientRect();
   const width = frame.clientWidth, height = frame.clientHeight;
   if (!width || !height || !bounds.width || !bounds.height || !frame.isConnected) return null;

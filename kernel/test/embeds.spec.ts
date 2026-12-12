@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { externalUrl, isLayerList, prepareEmbed, type Layer } from "../src/bridges/embeds/frames";
 import { createEmbedHost } from "../src/bridges/embeds/host";
 import { intersect, subtract, type Layout } from "../src/bridges/embeds/layout";
-import { relayScroll } from "../src/bridges/embeds/scroll";
+import { installPlayerWindows } from "../src/bridges/embeds/messages";
+import { relayScroll, syncWheel } from "../src/bridges/embeds/scroll";
 
 const src = "https://player.example:8443/embed/123?start=30&title=a%22b";
 const rect = { left: 0, top: 0, right: 640, bottom: 360 };
@@ -61,7 +62,9 @@ it("keeps the player mounted through scrolling, clips and overlays without broad
   host.render([layer]);
   const first = player()!;
   const wrapper = new DOMParser().parseFromString(first.srcdoc, "text/html");
-  expect(wrapper.querySelector("meta[http-equiv]")?.getAttribute("content")).toContain("frame-src https://player.example:8443;");
+  const csp = wrapper.querySelector("meta[http-equiv]")?.getAttribute("content");
+  expect(csp).toContain("frame-src https://player.example:8443;");
+  expect(csp).toContain(`script-src 'nonce-${wrapper.querySelector("script")!.getAttribute("nonce")}'`);
   const provider = wrapper.querySelector("iframe")!;
   expect(provider.getAttribute("src")).toBe(src);
   expect(provider.sandbox.value).toContain("allow-same-origin");
@@ -73,6 +76,77 @@ it("keeps the player mounted through scrolling, clips and overlays without broad
   expect(player()).toBe(first);
   host.render([]);
   expect(first.isConnected).toBe(false);
+});
+
+it("binds only the expected wrapper, preserves the sender and releases it on removal", async () => {
+  const el = frame();
+  const provider = document.createElement("iframe");
+  document.body.append(el, provider);
+  const placeholder = el.contentWindow, player = provider.contentWindow;
+  const windows = installPlayerWindows(location.origin);
+  const connect = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  windows.connect(el, { path: [], src: "https://previous.test/", key: "old" });
+  expect(connect).not.toHaveBeenCalled();
+  windows.connect(el, { path: [], src, key: "current" });
+  const [port] = connect.mock.calls[0][2] as MessagePort[];
+  connect.mockRestore();
+  const introduce = (origin: string, key: string) => {
+    const message = new MessageEvent("message", {
+      source: { parent: window.top, 0: player, length: 1 } as Window,
+      origin, data: { type: "sw-embed-window", key },
+    });
+    Object.defineProperty(message, "isTrusted", { value: true });
+    window.dispatchEvent(message);
+  };
+  introduce("https://elsewhere.test", "current");
+  introduce(location.origin, "old");
+  expect(el.contentWindow).toBe(placeholder);
+  introduce(location.origin, "current");
+  expect(el.contentWindow).toBe(player);
+  const received = vi.fn();
+  window.addEventListener("message", received, { once: true });
+  port.postMessage({ data: "ready" });
+  await vi.waitFor(() => expect(received).toHaveBeenCalledWith(expect.objectContaining({
+    source: player, origin: new URL(src).origin, data: "ready",
+  })));
+  windows.disconnect(el);
+  port.close();
+  expect(el.contentWindow).toBe(placeholder);
+});
+
+it("moves a scrollable pane and measures it in one task without intercepting zoom or other panes", async () => {
+  const pane = document.createElement("div");
+  pane.style.cssText = "overflow-y:auto;scroll-snap-type:none";
+  Object.defineProperties(pane, { clientHeight: { value: 100 }, scrollHeight: { value: 300 } });
+  const el = frame(), outside = document.createElement("div");
+  pane.append(el);
+  document.body.append(pane, outside);
+  const child: Layer = { id: 1, layout, content: prepareEmbed(el, location.origin)! };
+  const layers = new Map([[el, { id: 2, layout, content: [child] }]]);
+  const measure = vi.fn();
+  const update = syncWheel(layers, measure);
+  const move = vi.spyOn(pane, "scrollBy");
+  const wheel = (target: HTMLElement, ctrlKey = false) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 12 });
+    Object.defineProperty(event, "ctrlKey", { value: ctrlKey });
+    return target.dispatchEvent(event);
+  };
+  update();
+  expect(wheel(outside)).toBe(true);
+  expect(wheel(pane, true)).toBe(true);
+  expect(wheel(pane)).toBe(false);
+  expect(move).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
+  expect(move).toHaveBeenCalledWith({ left: 0, top: 12, behavior: "instant" });
+  pane.scrollTop = 200;
+  expect(wheel(pane)).toBe(true); // The nested pane lets its parent continue.
+  pane.scrollTop = 0;
+  child.layout = null;
+  update();
+  expect(wheel(pane)).toBe(true);
+  layers.clear();
+  update();
+  expect(wheel(pane)).toBe(true);
 });
 
 it("defers a lazy iframe behind a hidden ancestor and removes the previous URL immediately", () => {

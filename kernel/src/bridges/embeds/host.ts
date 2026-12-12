@@ -1,16 +1,15 @@
 import { externalUrl, type Embed, type Layer } from "./frames";
 import type { Layout, Rect } from "./layout";
-import { relayScroll, type Scroll } from "./scroll";
+import { linkPlayer, type Send } from "./messages";
+import { relayScroll } from "./scroll";
 
-// Only the external provider gets a real origin. Its script-free wrapper
-// restricts navigations (including redirects) to that origin.
-function player(embed: Embed) {
+// Restrict provider navigations (including redirects) to its own origin.
+function player(embed: Embed, path: number[], send: Send) {
   const url = externalUrl(embed.src, location.origin);
   if (!url || (location.protocol === "https:" && url.protocol !== "https:")) return;
   const wrapper = document.implementation.createHTMLDocument("External content");
   const policy = wrapper.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = `default-src 'none'; frame-src ${url.origin}; style-src 'unsafe-inline'`;
   wrapper.head.append(policy);
   const content = wrapper.createElement("iframe");
   content.title = embed.title || url.host;
@@ -30,6 +29,8 @@ function player(embed: Embed) {
   const frame = document.createElement("iframe");
   frame.title = content.title;
   frame.style.cssText = "display: block; width: 100%; height: 100%; border: none";
+  const nonce = linkPlayer(frame, wrapper, url, path, send);
+  policy.content = `default-src 'none'; frame-src ${url.origin}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'`;
   frame.srcdoc = "<!doctype html>" + wrapper.documentElement.outerHTML;
   return frame;
 }
@@ -67,7 +68,7 @@ type MountedLayer = {
   scroll?: ReturnType<typeof relayScroll>;
   nested?: Render;
 };
-function layerList(container: ParentNode, send: (delta: Scroll) => void): Render {
+function layerList(container: ParentNode, send: Send): Render {
   const nodes = new Map<number, MountedLayer>();
   return (layers, parents = []) => {
     const keep = new Set<number>();
@@ -98,7 +99,7 @@ function layerList(container: ParentNode, send: (delta: Scroll) => void): Render
           node.scroll = undefined;
           node.source = undefined;
           if (content.loading === "lazy" && path.some(item => !item.layout)) continue;
-          const frame = player(content);
+          const frame = player(content, path.map(item => item.id), send);
           if (frame) node.scroll = relayScroll(node.el, frame, send);
           node.source = source;
         }
@@ -117,7 +118,7 @@ function layerList(container: ParentNode, send: (delta: Scroll) => void): Render
   };
 }
 
-export function createEmbedHost(iframe: HTMLIFrameElement, send: (delta: Scroll) => void) {
+export function createEmbedHost(iframe: HTMLIFrameElement, send: Send) {
   const surface = document.createElement("div");
   surface.style.cssText = "position: absolute; inset: 0; overflow: hidden; pointer-events: none";
   iframe.after(surface);

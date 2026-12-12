@@ -2,7 +2,7 @@ import type { EventsParent } from "../events/parent";
 import type { SetEmbeds } from "./child";
 import { EMBEDS, isLayerList } from "./frames";
 import { createEmbedHost } from "./host";
-import { SCROLL } from "./scroll";
+import { EMBED_ACTION } from "./messages";
 
 export function installEmbedsParent(iframe: HTMLIFrameElement, events: EventsParent, forward?: SetEmbeds) {
   let host: ReturnType<typeof createEmbedHost> | undefined;
@@ -10,9 +10,9 @@ export function installEmbedsParent(iframe: HTMLIFrameElement, events: EventsPar
     if (event.type !== EMBEDS) return;
     event.preventDefault();
     if (!isLayerList(event.detail)) return;
-    if (forward) forward(iframe, event.detail, delta => events.send(SCROLL, delta));
+    if (forward) forward(iframe, event.detail, action => events.send(EMBED_ACTION, action));
     else if (window.top === window) {
-      host ??= createEmbedHost(iframe, delta => events.send(SCROLL, delta));
+      host ??= createEmbedHost(iframe, action => events.send(EMBED_ACTION, action));
       host.render(event.detail);
     }
   });

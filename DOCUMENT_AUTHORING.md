@@ -51,11 +51,12 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
 
 ## Sandbox Restrictions
 
-The document runs in a sandboxed originless iframe. Some browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
+The document runs in a sandboxed originless iframe. Most browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
 
 - You MAY use the following features when available.
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
+  - External iframe embeds, such as YouTube embeds.
   - Geolocation, camera, microphone, screen sharing and speaker selection
   - Notifications, Web Share, clipboard, screen wake lock and Remote Playback
   - Local files via `<input type="file">` or `showOpenFilePicker()`, `showSaveFilePicker()`, and `showDirectoryPicker()`
@@ -68,7 +69,6 @@ The document runs in a sandboxed originless iframe. Some browser functionalities
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
 - External `fetch()` requests need the server to allow cross-origin requests; the document sends `Origin: null`.
-- Some external iframe embeds may not work, such as YouTube embeds. Test before relying on them or link instead.
 
 ### Routing
 
