@@ -1,4 +1,5 @@
 import ProtectionNotice from "../utils/ProtectionNotice/main";
+import VersionDiff from "./VersionDiff/main";
 import TwoPaneLayout from "../utils/TwoPaneLayout/main";
 import type { GraffitiSession } from "@graffiti-garden/api";
 import {
@@ -512,4 +513,5 @@ createApp({
   components: { TwoPaneLayout, ProtectionNotice, GraffitiActorToHandle },
   setup,
 }).use(GraffitiPlugin, { graffiti: new window.Graffiti() })
+  .component("VersionDiff", VersionDiff)
   .mount("#app");
