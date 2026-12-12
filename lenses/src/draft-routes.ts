@@ -33,12 +33,12 @@ export function draftRoutes(browser: TranscludeElement) {
     receive = undefined;
   });
 
-  window.handleNavigation((to, _browser, replace) => {
+  window.handleNavigation(to => {
     ++navigation;
     receive = undefined;
     const query = localQuery(to);
-    if (!query || !needsStorage(query)) return window.navigate(to, { replace });
-    receive = short => { if (short) window.navigate(short, { replace }); };
+    if (!query || !needsStorage(query)) return window.navigate(to);
+    receive = short => { if (short) window.navigate(short); };
     window.emit(draftRequest, { id: navigation, query });
   });
 

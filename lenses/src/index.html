@@ -26,10 +26,19 @@
         <script type="module">
             import { startBrowserLoader } from "./bootstrap.ts";
             import { installDraftStorage } from "./editor-drafts.ts";
+            import { pageRedirect } from "./utils/browser-route.ts";
 
-            // Only the outer copy of this lens has access to origin storage.
-            if (window.top === window) installDraftStorage();
-            else startBrowserLoader();
+            if (window.top === window) {
+                // Resolve built-in redirects before the host reads the hash.
+                // Back then skips the alias, even on an old bookmarked URL.
+                function redirect() {
+                    const target = pageRedirect(location.hash);
+                    if (target) history.replaceState(history.state, "", target);
+                }
+                redirect();
+                window.addEventListener("hashchange", redirect, { capture: true });
+                installDraftStorage();
+            } else startBrowserLoader();
         </script>
     </head>
     <body>

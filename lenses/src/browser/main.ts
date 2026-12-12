@@ -82,11 +82,7 @@ function setup() {
     }
 
     function applyAddress(address: string) {
-        const { lens: name, site: nestedAddress, params, canonical } = readBrowserAddress(address);
-        if (address !== canonical) {
-            window.navigate(composeQuery(undefined, canonical), { replace: true });
-            return;
-        }
+        const { lens: name, site: nestedAddress, params } = readBrowserAddress(address);
 
         const { name: nextSiteName } = parseAddress(nestedAddress);
         const { name: currentSiteName } = parseAddress(siteAddress.value);

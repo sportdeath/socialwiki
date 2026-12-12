@@ -5,7 +5,6 @@ import type { NavigableTransclude } from "./shared";
 export function handleDefaultNavigation(
   transclude: NavigableTransclude,
   to: string,
-  replace = false,
 ) {
   const route = transclude.getAttribute("route");
 
@@ -21,7 +20,5 @@ export function handleDefaultNavigation(
   // the destination through or places a relative query at the child's public
   // location before the containing document handles it.
   const routedTo = resolveChildNavigation(route, to);
-  if (routedTo === null) return;
-  if (replace) window.navigate(routedTo, { replace: true });
-  else window.navigate(routedTo);
+  if (routedTo !== null) window.navigate(routedTo);
 }

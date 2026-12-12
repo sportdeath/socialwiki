@@ -39,12 +39,13 @@ export function installNavigationParent(
     if (event.type === NAVIGATE_EVENT) {
       const payload = event.detail;
       if (typeof payload !== "object" || payload === null) return;
-      const { to, replace } = payload as Record<string, unknown>;
+      const { to } = payload as Record<string, unknown>;
       if (typeof to !== "string") return;
 
       event.preventDefault();
       dispatchNavigation(to, host, () =>
-        handleDefaultNavigation(host, to, replace === true), replace === true);
+        handleDefaultNavigation(host, to),
+      );
       return;
     }
     if (event.type !== NAVIGATION_READY_EVENT) return;

@@ -29,11 +29,10 @@ test("the loader shortens a MyPage link, restores its source and ignores stale r
   browser.setAttribute = (_, query) => { browser.query = query; };
   const requests = [];
   const visits = [];
-  const redirects = [];
   let navigate;
   globalThis.window = Object.assign(new EventTarget(), {
     handleNavigation: handler => { navigate = handler; },
-    navigate: (to, options) => (options?.replace ? redirects : visits).push(to),
+    navigate: to => visits.push(to),
     emit: (type, detail) => requests.push({ type, ...detail }),
   });
   t.after(() => { delete globalThis.window; });
@@ -56,9 +55,6 @@ test("the loader shortens a MyPage link, restores its source and ignores stale r
   navigate("#/home");
   reply(requests[2].id, short);
   assert.deepEqual(visits, [short, "#/home"]);
-  navigate(inline.replace("/e?", "/edit?"), browser, true);
-  reply(requests[3].id, short.replace("/e?", "/edit?"));
-  assert.deepEqual(redirects, ["?/edit?draftKey=local/alice"]);
   const nested = new Event(draftRequest, { cancelable: true });
   browser.dispatchEvent(nested);
   assert.equal(nested.defaultPrevented, true);

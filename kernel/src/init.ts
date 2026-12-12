@@ -177,16 +177,13 @@ if (window.top !== window) {
     syncRoute();
     window.addEventListener("hashchange", syncRoute);
 
-    handleNavigation((to, _transclude, replace) => {
+    handleNavigation((to) => {
       try {
         const url =
           serializeRouteUrl(to, rootRoute) ??
           new URL(to, rootRoute.rootUrl);
         if (BLOCKED_NAVIGATION_PROTOCOLS.has(url.protocol)) return;
-        const current = new URL(window.location.href);
-        const replaceFragment = replace && url.origin === current.origin
-          && url.pathname === current.pathname && url.search === current.search;
-        if (replaceFragment || canReplaceRouteHistory(current, url)) {
+        if (canReplaceRouteHistory(new URL(window.location.href), url)) {
           // History API updates do not fire hashchange, so deliver the new
           // query to the root transclusion directly.
           try {
