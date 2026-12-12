@@ -1,5 +1,5 @@
 import type { AdapterContext, PeripheralSession, PeripheralsService, PeripheralSink } from "../../shared";
-import { mediaException, serializeMediaError } from "./shared";
+import { restoreError, serializeError } from "../errors";
 
 type Device = MediaDeviceInfoJSON & { capabilities?: MediaTrackCapabilities };
 // lib.dom does not expose a named type for MediaDeviceInfo.toJSON().
@@ -18,10 +18,10 @@ export function watchMediaDevices(native: MediaDevices, context: AdapterContext,
       const redacted = new Set<MediaDeviceKind>();
       const values: Device[] = [];
       for (const device of devices) {
-        const capability = device.kind === "videoinput" ? "camera" : "microphone";
+        const capability = device.kind === "videoinput" ? "camera" : device.kind === "audiooutput" ? "speaker-selection" : "microphone";
         const state = context.permissions.state({ source: context.source, capability });
         if (state === "denied") continue;
-        if (state !== "granted") {
+        if (state !== "granted" || device.kind === "audiooutput") {
           // The trusted origin may know labels/IDs from another document's grant.
           // Expose only an anonymous default per kind until this document is allowed.
           if (!redacted.has(device.kind)) values.push({ kind: device.kind, label: "", deviceId: "", groupId: "" });
@@ -35,7 +35,7 @@ export function watchMediaDevices(native: MediaDevices, context: AdapterContext,
       const encoded = JSON.stringify(values);
       if (!watch || previous !== encoded) { previous = encoded; update({ type: "data", value: values }); }
       if (!watch) update({ type: "end" });
-    }).catch((error) => { if (!stopped) update({ type: "error", ...serializeMediaError(error) }); });
+    }).catch((error) => { if (!stopped) update({ type: "error", ...serializeError(error) }); });
   };
   const unsubscribe = watch ? context.permissions.subscribe(refresh) : () => {};
   if (watch) native.addEventListener("devicechange", refresh);
@@ -51,7 +51,7 @@ export function createDeviceListing(service: Pick<PeripheralsService, "start">, 
     session = service.start({ source: [], capability: "media", method: watch ? "watchDevices" : "enumerateDevices", args: [] }, (event) => {
       if (event.type !== "data") {
         sessions.delete(session);
-        if (event.type === "error") fail(mediaException(event));
+        if (event.type === "error") fail(restoreError(event));
         return;
       }
       receive((event.value as Device[]).map(({ capabilities, ...info }) => ({ ...info, toJSON: () => ({ ...info }),

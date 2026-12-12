@@ -8,7 +8,9 @@ cancellation. A request-scoped `send` call carries adapter controls back to the
 host through the same ancestor chain; sibling frames cannot address one another's
 requests. Requests and open-document registrations use the same open/close
 subscription lifecycle. API-specific adapters live in `adapters/`: geolocation,
-media (camera/microphone), local files, and notifications. Add future adapters to the registry in `adapters/index.ts` without
+media (camera, microphone, screen sharing and speakers), screen wake locks,
+Serial, USB, HID, Bluetooth, MIDI, NFC, gamepads, sensors, vibration, local
+files and notifications. Add future adapters to the registry in `adapters/index.ts` without
 duplicating transport, scope composition, permission UI, or lifecycle cleanup.
 
 - `parent.ts` assigns the containing transclusion's scope with the same
@@ -71,7 +73,8 @@ window` checks work in Firefox/Safari. `getSupportedConstraints()` uses the host
 snapshot and returns a fresh dictionary.
 
 `navigator.permissions.query({ name })` supports geolocation, camera,
-microphone, and notifications, with a PermissionStatus-shaped EventTarget, `state`, `onchange`, and
+microphone, notifications, screen wake locks, Bluetooth, MIDI, NFC scanning
+and sensor permissions, with a PermissionStatus-shaped EventTarget, `state`, `onchange`, and
 `change` listeners. Queries do not prompt. They combine the calling document's
 site grant with the native browser grant; a pending site request is not a grant.
 On engines that cannot query a particular native permission, only the site state
@@ -258,8 +261,6 @@ Limits of API transparency:
   constraints if a concrete use case warrants the additional complexity.
 - `enabled` operates on receiving tracks. Disabling them silences/hides their
   output but does not release the host device. Use stop.
-- Screen capture and audio-output selection are not bridged. The mediaDevices
-  facade is an EventTarget, not a branded native MediaDevices instance.
 
 The [manual media fixture](../../../test/browser/audio/README.md) exercises both
 paths through nested sandboxed frames using the real kernel and browser APIs.
@@ -267,6 +268,22 @@ paths through nested sandboxed frames using the real kernel and browser APIs.
 The [media capture specification](https://www.w3.org/TR/mediacapture-streams/)
 and [canvas capture specification](https://w3c.github.io/mediacapture-fromelement/)
 define the native stream APIs. Browser media tests are manual.
+
+## Device bridge differences
+
+Bridged device objects can have different prototypes from their native counterparts.
+
+| API | What the bridge changes |
+| --- | --- |
+| Screen sharing | Reuses the camera and microphone transports, including their timing limits. Capture handles are unavailable. |
+| Speaker selection | The bridge routes media elements only. Live `srcObject` streams require the default speaker. Call `await audio.setSinkId("")` before assigning one. |
+| Serial, USB, HID | Each scope lists only devices it chose in this tab. One document can open a device at a time. |
+| Bluetooth LE | GATT access is limited to services granted to this scope. Advertisement scanning is unavailable. |
+| MIDI | The host asks separately for System Exclusive. Synchronous `send()` cannot report later host errors. |
+| NFC | Scanning and writing have separate grants. Locking a tag requires confirmation every time. |
+| Gamepads | The first `getGamepads()` starts authorization and returns an empty list. Later calls read the latest snapshot. |
+| Vibration | A `true` result means the request was queued. |
+| Generic Sensors | The bridge does not generate `devicemotion` or `deviceorientation` events. |
 
 ## Manual demo
 

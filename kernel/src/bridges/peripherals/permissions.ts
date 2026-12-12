@@ -142,14 +142,18 @@ export function createPeripheralPermissions(options: {
         if (signal.aborted) return false;
         load();
         if (requested.some((decision) => decisions.get(permissionKey(decision))?.allow === false)) return false;
-        const missing = requested.filter((decision) => !decisions.has(permissionKey(decision)));
+        const missing = requested.filter((decision) => decision.singleUse || (!decisions.has(permissionKey(decision))
+          && !(decision.reuseActive && state(decision) === "granted"))
+          || (decision.needsActivation && navigator.userActivation?.isActive === false));
         if (!missing.length) return true;
         const answer = await ask(source, missing, signal);
         if (signal.aborted) return false;
         if (answer.remember) {
           load(); // Merge decisions saved by another tab while the prompt was open.
           if (signal.aborted) return false;
-          for (const decision of missing) decisions.set(permissionKey(decision), { ...decision, allow: answer.allow });
+          for (const decision of missing) {
+            if (!decision.singleUse) decisions.set(permissionKey(decision), { ...decision, allow: answer.allow });
+          }
           save();
         }
         ui?.refresh();

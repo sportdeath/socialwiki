@@ -1,9 +1,9 @@
 import { registerAudioBridge } from "./audio-worklet";
 
-/** Both contexts use the same rate; Web Audio resamples the native microphone input. */
+/** Both endpoints use the same rate. Web Audio resamples the input. */
 export function createAudioEndpoint(fail: (error: unknown) => void) {
   if (typeof AudioContext !== "function" || typeof AudioWorkletNode !== "function") {
-    throw new DOMException("Local microphone delivery requires AudioWorklet support.", "NotSupportedError");
+    throw new DOMException("Local audio delivery requires AudioWorklet support.", "NotSupportedError");
   }
   const context = new AudioContext({ sampleRate: 48000 });
   let stopped = false;
@@ -20,7 +20,7 @@ export function createAudioEndpoint(fail: (error: unknown) => void) {
   return {
     context, ready,
     node(direction: "send" | "receive", channels: number) {
-      if (stopped || context.state === "closed") throw new DOMException("Microphone capture ended.", "AbortError");
+      if (stopped || context.state === "closed") throw new DOMException("Audio delivery ended.", "AbortError");
       const node = new AudioWorkletNode(context, `socialwiki-audio-${direction}`, {
         numberOfInputs: direction === "send" ? 1 : 0,
         numberOfOutputs: direction === "send" ? 1 : 2,

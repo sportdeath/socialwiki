@@ -1,4 +1,5 @@
-import { mediaException, type MediaCommand, type MediaError, type TrackInfo } from "./shared";
+import { restoreError, type SerializedError } from "../errors";
+import type { MediaCommand, TrackInfo } from "./shared";
 
 type TrackGroup = ReturnType<typeof createTrackGroup>;
 const groups = new WeakMap<MediaStreamTrack, TrackGroup>();
@@ -85,8 +86,8 @@ export function createTrackGroup(info: TrackInfo, send: (command: MediaCommand) 
         );
       }
       const result = await send({ type: "applyConstraints", kind: info.kind, constraints: structuredClone(constraints) }) as
-        { track: TrackInfo } | { error: MediaError };
-      if ("error" in result) throw mediaException(result.error);
+        { track: TrackInfo } | { error: SerializedError };
+      if ("error" in result) throw restoreError(result.error);
       group.update(result.track);
     },
     end() {

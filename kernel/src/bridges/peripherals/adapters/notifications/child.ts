@@ -1,4 +1,5 @@
 import type { PeripheralsService } from "../../shared";
+import { eventAttribute } from "../events";
 import { normalizeNotice, notificationProperties, type NoticeOptions, type NotificationUpdate } from "./shared";
 
 export function installNotificationsAdapter(service: PeripheralsService) {
@@ -123,16 +124,7 @@ export function createNotificationConstructor(service: PeripheralsService): type
       get: () => features.maxActions });
   }
   for (const event of ["click", "close", "error", "show"]) {
-    const handlers = new WeakMap<BridgedNotification, EventListener>();
-    Object.defineProperty(BridgedNotification.prototype, `on${event}`, { configurable: true, enumerable: true,
-      get() { return handlers.get(this) ?? null; },
-      set(handler) {
-        const previous = handlers.get(this);
-        if (previous) this.removeEventListener(event, previous);
-        handlers.delete(this);
-        if (typeof handler === "function") { handlers.set(this, handler); this.addEventListener(event, handler); }
-      },
-    });
+    eventAttribute(BridgedNotification.prototype, event);
   }
   Object.defineProperty(BridgedNotification, "name", { value: "Notification" });
   return BridgedNotification as unknown as typeof Notification;

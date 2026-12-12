@@ -2,10 +2,12 @@ import type { PeripheralSession, PeripheralsService } from "../../shared";
 import { createAudioEndpoint, receiveAudio } from "./audio";
 import { createVideoReceiver } from "./video";
 import { createTrackGroup } from "./tracks";
-import { mediaException, mediaKinds, type MediaEvent, type MediaKind } from "./shared";
+import { restoreError } from "../errors";
+import { mediaKinds, type MediaEvent, type MediaKind } from "./shared";
 
 /** One authorized capture, with independent local audio and video transports. */
-export function captureMedia(service: Pick<PeripheralsService, "start">, constraints: MediaStreamConstraints) {
+export function captureMedia(service: Pick<PeripheralsService, "start">, constraints: MediaStreamConstraints,
+  method: "getUserMedia" | "getDisplayMedia" = "getUserMedia") {
   return new Promise<MediaStream>((resolve, reject) => {
     const stream = new MediaStream();
     const receivers = new Map<MediaKind, { group: ReturnType<typeof createTrackGroup>; stop(): void }>();
@@ -45,10 +47,14 @@ export function captureMedia(service: Pick<PeripheralsService, "start">, constra
     try {
       // Start the receiving audio context during the original click/tap, before any awaits.
       if (constraints.audio) audio = createAudioEndpoint(finish);
-      session = service.start({ source: [], capability: "media", method: "getUserMedia", args: [constraints] }, (event) => {
+      session = service.start({ source: [], capability: "media", method, args: [constraints] }, (event) => {
         if (closed) return;
-        if (event.type !== "data") { finish(event.type === "error" ? mediaException(event) : undefined); return; }
+        if (event.type !== "data") { finish(event.type === "error" ? restoreError(event) : undefined); return; }
         const signal = event.value as MediaEvent;
+        if (signal.type === "captureTracks") {
+          if (!signal.kinds.includes("audio")) { waiting.delete("audio"); audio?.stop(); audio = undefined; }
+          return;
+        }
         if (signal.type === "trackState") { receivers.get(signal.track.kind)?.group.update(signal.track); return; }
         if (signal.type === "trackEnded") {
           if (waiting.size) { finish(); return; }

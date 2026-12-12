@@ -19,9 +19,11 @@ export function createPermissionsAdapter(native: Permissions | undefined = navig
       let last: PermissionState | undefined;
       const refresh = () => {
         if (stopped) return;
-        const site = context.permissions.state({ source: context.source, capability: descriptor.name });
-        const state = site === "denied" || status?.state === "denied" ? "denied"
-          : site === "prompt" || status?.state === "prompt" ? "prompt" : "granted";
+        const capabilities: string[] = [descriptor.name];
+        if (descriptor.name === "midi" && (descriptor as MIDIOptions).sysex) capabilities.push("midi-sysex");
+        const states = capabilities.map(capability => context.permissions.state({ source: context.source, capability }));
+        if (status) states.push(status.state);
+        const state = states.includes("denied") ? "denied" : states.includes("prompt") ? "prompt" : "granted";
         if (state === last) return;
         last = state;
         update({ type: "data", value: state });
