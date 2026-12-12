@@ -656,13 +656,11 @@
 
         // The route lets links inside the embedded page update mypage's URL.
         const pageRoute = computed(() => pageHref(handle.value));
-        const currentDraft = computed(() => latestVersion.value ? pageHtml.value : starterHtml.value);
         const editHref = computed(() => {
           if (!actor.value || versionsLoading.value || versionsError.value ||
               documentLoading.value || documentError.value) return "";
           const site = window.route.composeAddress(actor.value, "");
           const params = new URLSearchParams({
-            draft: currentDraft.value,
             baseDocument: latestVersion.value?.value.document ?? "",
             siteMode: latestVersion.value ? "edit" : "create",
             redirect_route: "#/" + window.route.composeAddress(
@@ -671,6 +669,7 @@
               )
             ),
           });
+          if (!latestVersion.value) params.set("draft", starterHtml.value);
           return "#/" + window.route.composeAddress(
             "e", window.route.composeQuery(params, site)
           );
