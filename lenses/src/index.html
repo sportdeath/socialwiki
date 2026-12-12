@@ -24,6 +24,13 @@
             data-document-route="#/"
         ></script>
         <script vite-ignore src="./locator.js"></script>
+        <script>
+            // Keep the wiki installable after the host replaces the original head.
+            if (window === window.top) {
+                const manifest = document.querySelector('link[rel="manifest"]');
+                window.addEventListener("DOMContentLoaded", () => document.head.append(manifest), { once: true });
+            }
+        </script>
         <script type="module">
             import { startBrowserLoader } from "./bootstrap.ts";
 

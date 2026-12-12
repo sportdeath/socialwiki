@@ -74,16 +74,11 @@ if (window.top !== window) {
     currentScript.src = "https://social.wiki/init.js";
     const html = serializeDocument(document, documentUrl);
 
-    // Installation belongs to the original top-level document. Keep its
-    // manifest in the host head even when the displayed site changes.
-    const manifest = document.head.querySelector<HTMLLinkElement>('link[rel~="manifest"]');
-    if (manifest) manifest.href = manifest.href;
     // Replace the document with a clean host for the root transclude below.
     document.documentElement.replaceChildren(
       document.createElement("head"),
       document.createElement("body"),
     );
-    if (manifest) document.head.append(manifest);
 
     // Install top-level services: Graffiti, peripherals, resolution, and navigation
     const graffitiGuarded = TEST_GRAFFITI ? undefined : new GraffitiGuarded();
