@@ -1,4 +1,4 @@
-import { composeAddress, composeQuery, parseAddress, parseQuery } from "./route";
+import { composeAddress, composeQuery, parseAddress, parseQuery } from "../../kernel/src/route";
 
 const maxInline = 8192;
 const lifetime = 30 * 24 * 60 * 60 * 1000;
@@ -10,18 +10,34 @@ function edit(query: string) {
   if (name !== "e" && name !== "edit") return;
   const { params, address } = parseQuery(inner);
   if (!params || !address) return;
-  return { params, site: parseAddress(address).name, serialize: () =>
-    composeQuery(root.params, composeAddress(name, composeQuery(params, address))) };
+  return {
+    params,
+    site: parseAddress(address).name,
+    serialize: () => composeQuery(root.params, composeAddress(name, composeQuery(params, address))),
+  };
 }
 
-/** Only the top-level wiki accesses this origin's IndexedDB. Frames receive normal draft parameters. */
+export function needsStorage(query: string) {
+  const params = edit(query)?.params;
+  if (!params) return false;
+  const html = params.get("draft");
+  return html !== null && (html.length > maxInline || params.has("draftKey"));
+}
+
+export function hasReference(query: string) {
+  return !!edit(query)?.params.has("draftKey");
+}
+
 export function createEditorDrafts(factory?: IDBFactory) {
   const owned = new Set<string>();
   let connection: Promise<IDBDatabase> | undefined;
   function database() {
     return connection ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = (factory ?? window.indexedDB).open("socialwiki-editor-drafts", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("drafts", { keyPath: "id" }).createIndex("saved", "saved");
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore("drafts", { keyPath: "id" });
+        store.createIndex("saved", "saved");
+      };
       request.onerror = () => { connection = undefined; reject(request.error); };
       request.onsuccess = () => {
         const db = request.result;
@@ -31,16 +47,12 @@ export function createEditorDrafts(factory?: IDBFactory) {
     });
   }
   return {
-    needsStorage(query: string) {
-      const params = edit(query)?.params;
-      const html = params?.get("draft");
-      return html != null && (html.length > maxInline || params!.has("draftKey"));
-    },
     async compact(query: string, currentQuery: string) {
       const route = edit(query)!;
       const html = route.params.get("draft")!;
       const current = edit(currentQuery);
       const previous = current?.site === route.site ? current.params.get("draftKey") : null;
+      // Opening a copied link in another tab forks the first write.
       const reuse = previous && owned.has(previous);
       const id = reuse ? previous : crypto.randomUUID();
       const db = await database();
@@ -51,15 +63,20 @@ export function createEditorDrafts(factory?: IDBFactory) {
         const store = tx.objectStore("drafts");
         if (!reuse) {
           const expired = store.index("saved").openCursor(IDBKeyRange.upperBound(Date.now() - lifetime));
-          expired.onsuccess = () => { const row = expired.result; if (row) { row.delete(); row.continue(); } };
+          expired.onsuccess = () => {
+            const row = expired.result;
+            if (!row) return;
+            row.delete();
+            row.continue();
+          };
         }
         store.put({ id, html, site: route.site, saved: Date.now() } satisfies Draft);
       });
       owned.add(id);
-      route.params.delete("draft"); route.params.set("draftKey", id);
+      route.params.delete("draft");
+      route.params.set("draftKey", id);
       return route.serialize();
     },
-    hasReference(query: string) { return !!edit(query)?.params.has("draftKey"); },
     async expand(query: string) {
       const route = edit(query)!;
       const id = route.params.get("draftKey")!;
@@ -71,10 +88,39 @@ export function createEditorDrafts(factory?: IDBFactory) {
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
-        if (record?.site === route.site) { route.params.set("draft", record.html); return route.serialize(); }
+        if (record?.site === route.site) {
+          route.params.set("draft", record.html);
+          return route.serialize();
+        }
       } catch { /* The editor can still offer the published version. */ }
-      route.params.delete("draft"); route.params.set("draftUnavailable", "1");
+      route.params.delete("draft");
+      route.params.set("draftUnavailable", "1");
       return route.serialize();
     },
   };
+}
+
+export const draftRequest = "sw-editor-draft";
+export const draftResult = "sw-editor-draft-result";
+
+/** The outer copy of the loader is the only one with access to IndexedDB. */
+export function installDraftStorage() {
+  const drafts = createEditorDrafts();
+  document.addEventListener(draftRequest, async (event) => {
+    const root = document.querySelector("sw-transclude");
+    if (!root || event.target !== root) return;
+    const { id, query } = (event as CustomEvent).detail;
+    const current = root.getAttribute("query") ?? "";
+    // Reads can only expand the reference already present in the address bar.
+    if (query === undefined && hasReference(current)) {
+      root.send(draftResult, { id, query: await drafts.expand(current) });
+    } else if (typeof query === "string" && needsStorage(query)) {
+      try {
+        root.send(draftResult, { id, query: await drafts.compact(query, current) });
+      } catch {
+        root.send(draftResult, { id });
+        window.alert("The browser could not save this large draft. Free up site storage and try again.");
+      }
+    }
+  });
 }
