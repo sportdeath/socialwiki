@@ -8,7 +8,14 @@ import {
 } from "../../utils/site-versions";
 import DialogFrame from "../../utils/DialogFrame/main";
 import { siteChannels } from "../../utils/site-channel";
-type Props = { modelValue: boolean; siteName: string; sourceSiteName: string; baseDocument: string | null; publishing: boolean };
+type Props = {
+    modelValue: boolean;
+    siteName: string;
+    sourceSiteName: string;
+    baseDocument: string | null;
+    publishing: boolean;
+    emptySource: boolean;
+};
 type Emit = {
     (event: "publish", siteName: string, summary: string,
         versions: SiteVersionObject[]): void;
@@ -27,6 +34,10 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         props.sourceSiteName ? `Duplicated from ${props.sourceSiteName}` : "",
     );
     const publishAudienceConfirmed = ref(false);
+    const emptyConfirmed = ref(false);
+    const confirmed = computed(() =>
+        publishAudienceConfirmed.value && (!props.emptySource || emptyConfirmed.value),
+    );
     const checkingVersions = ref(false);
     const normalizedPublishSiteName = computed(() =>
         publishDialogSiteName.value.trim(),
@@ -44,13 +55,11 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         normalizeSiteVersions(publishedVersions.value, normalizedPublishSiteName.value),
     ));
     const latest = computed(() => versions.value[0]);
-    const conflict = computed(() => !isFirstPoll.value && !props.sourceSiteName &&
-        normalizedPublishSiteName.value === props.siteName && props.baseDocument !== null &&
-        (latest.value?.value.document ?? "") !== props.baseDocument);
-    // Acknowledgment applies to the version the author reviewed.
-    watch(() => conflict.value ? latest.value?.url ?? "" : null, () => {
-        publishAudienceConfirmed.value = false;
-    }, { flush: "sync" });
+    const conflict = computed(() => {
+        if (isFirstPoll.value || props.baseDocument === null) return false;
+        if (props.sourceSiteName || normalizedPublishSiteName.value !== props.siteName) return false;
+        return (latest.value?.value.document ?? "") !== props.baseDocument;
+    });
     const previewSiteName = ref(normalizedPublishSiteName.value);
     const previewStatus = ref<"loading" | "ok" | "not-found" | "error">("loading");
     watch(normalizedPublishSiteName, (name, _previousName, onCleanup) => {
@@ -63,15 +72,20 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     const previewShowsSite = computed(() =>
         previewSiteName.value === normalizedPublishSiteName.value && previewStatus.value === "ok",
     );
-    watch(previewShowsSite, () => { publishAudienceConfirmed.value = false; });
     const publishSiteHref = computed(
         () => `#/v?/${normalizedPublishSiteName.value}`,
     );
-    watch(publishDialogSiteName, (nextSiteName, previousSiteName) => {
-        if (nextSiteName !== previousSiteName) {
-            publishAudienceConfirmed.value = false;
-        }
-    });
+    // The author confirms the destination and revision they saw before the final poll.
+    watch([
+        normalizedPublishSiteName,
+        previewShowsSite,
+        conflict,
+        () => latest.value?.url,
+        () => props.emptySource,
+    ], () => {
+        publishAudienceConfirmed.value = false;
+        emptyConfirmed.value = false;
+    }, { flush: "sync" });
 
     onMounted(async () => {
         await nextTick();
@@ -99,11 +113,11 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
     }
 
     async function submitPublishDialog() {
-        if (props.publishing || checkingVersions.value) return;
+        if (props.publishing || checkingVersions.value || !confirmed.value) return;
         checkingVersions.value = true;
         try {
             await poll();
-            if (!open.value || isFirstPoll.value || discoveryError.value || !publishAudienceConfirmed.value) return;
+            if (!open.value || isFirstPoll.value || discoveryError.value || !confirmed.value) return;
             emit("publish", normalizedPublishSiteName.value, normalizedPublishSummary.value, versions.value);
         } finally {
             checkingVersions.value = false;
@@ -114,6 +128,7 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         publishDialogSiteName,
         publishDialogSummary,
         publishAudienceConfirmed,
+        emptyConfirmed,
         checkingVersions,
         conflict,
         latest,
@@ -121,8 +136,6 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         publishSiteHref,
         previewShowsSite,
         previewSiteName,
-        previewStatus,
-        isFirstPoll,
         discoveryError,
         cancelPublishDialog,
         selectAllPublishSiteName,
@@ -140,6 +153,7 @@ export default defineComponent({
         sourceSiteName: { type: String, default: "" },
         baseDocument: { type: String, default: null },
         publishing: { type: Boolean, required: true },
+        emptySource: { type: Boolean, default: false },
     },
     emits: ["publish", "update:modelValue"],
     setup: setupPublishDialog,
