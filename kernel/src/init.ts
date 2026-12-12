@@ -21,8 +21,7 @@ import {
   handleDocumentResolution,
   resolveDocument,
 } from "./bridges/resolution/shared";
-import { canReplaceRouteHistory, decodeUrlQuery, encodeUrlQuery } from "./url-route";
-import { createEditorDrafts } from "./editor-drafts";
+import { canReplaceRouteHistory, decodeUrlQuery } from "./url-route";
 import { installBrowserImports } from "./browser-imports";
 
 declare const TEST_GRAFFITI: boolean;
@@ -169,21 +168,8 @@ if (window.top !== window) {
     });
 
     // Forward any changes to the route to the top-level document
-    const drafts = currentScript.hasAttribute("data-editor-drafts") ? createEditorDrafts() : undefined;
-    let navigation = 0;
-    const syncRoute = async () => {
-      const turn = ++navigation;
-      let query = decodeUrlQuery(window.location.hash) ?? "";
-      if (drafts?.needsStorage(query)) {
-        try {
-          const short = await drafts.compact(query, "");
-          if (navigation !== turn) return;
-          window.history.replaceState(window.history.state, "", encodeUrlQuery(short));
-        } catch { /* An existing inline URL is still readable if saving is unavailable. */ }
-      } else if (drafts?.hasReference(query)) {
-        query = await drafts.expand(query);
-      }
-      if (navigation !== turn) return;
+    const syncRoute = () => {
+      const query = decodeUrlQuery(window.location.hash) ?? "";
       if (transclude.getAttribute("query") !== query) {
         transclude.setAttribute("query", query);
       }
@@ -191,26 +177,12 @@ if (window.top !== window) {
     syncRoute();
     window.addEventListener("hashchange", syncRoute);
 
-    handleNavigation(async (to) => {
-      const turn = ++navigation;
+    handleNavigation((to) => {
       try {
         const url =
           serializeRouteUrl(to, rootRoute) ??
           new URL(to, rootRoute.rootUrl);
         if (BLOCKED_NAVIGATION_PROTOCOLS.has(url.protocol)) return;
-        if (drafts && url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) {
-          const query = decodeUrlQuery(url.hash) ?? "";
-          if (drafts.needsStorage(query)) {
-            try {
-              const short = await drafts.compact(query, decodeUrlQuery(location.hash) ?? "");
-              if (turn !== navigation) return;
-              url.hash = encodeUrlQuery(short);
-            } catch {
-              if (turn === navigation) window.alert("The browser could not save this large draft. Free up site storage and try again.");
-              return;
-            }
-          }
-        }
         if (canReplaceRouteHistory(new URL(window.location.href), url)) {
           // History API updates do not fire hashchange, so deliver the new
           // query to the root transclusion directly.
