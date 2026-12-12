@@ -7,6 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="../utils/RedirectNotice/style.css" />
     <script vite-ignore src="../init.js"></script>
     <script vite-ignore src="../locator.js"></script>
     <script type="module" src="./main.ts"></script>
@@ -22,7 +23,6 @@
       <sw-transclude
         ref="transclude"
         autosize="inherit"
-        confirm-redirects
         :id="displayed.id"
         :name="displayedSiteName"
         route=""
@@ -30,6 +30,8 @@
         :srcdoc="displayed.html"
         @sw-document-metadata="onChildMetadata"
       ></sw-transclude>
+      <redirect-notice :frame="transclude" :source="displayed.html"></redirect-notice>
     </template>
+    <!-- @include ../utils/RedirectNotice/template.html -->
   </body>
 </html>

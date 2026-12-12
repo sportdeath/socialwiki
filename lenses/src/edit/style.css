@@ -203,6 +203,10 @@
     line-height: 1.45;
 }
 
+.sw-two-pane-body:has(> .workflow-preview) {
+    position: relative;
+}
+
 .workflow-preview {
     width: 100%;
     height: 100%;

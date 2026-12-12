@@ -455,6 +455,7 @@ Transclusion is including one Social.Wiki document within another.
 #### Custom navigation
 
 - Links and `window.navigate()` in an embedded document send navigation requests to its parent. By default, the requesting element's `route` attribute controls how they are handled.
+- View and the Edit preview let readers follow or dismiss a redirect when a page tries to leave without a recent interaction in that page. A page can still initialize its own query with a relative destination such as `?tab=posts`.
 - `window.handleNavigation((to, childEl) => { ... })` replaces that default for this document's children. `to` is the requested destination; `childEl` is the requesting `<sw-transclude>` element.
 - In the handler, call `childEl.navigate(to)` to apply a local query starting with `"?"` (updating its `src` or `query`), or `window.navigate(to)` to forward navigation to the parent.
 - Example (local query navigation, other destinations forwarded):
