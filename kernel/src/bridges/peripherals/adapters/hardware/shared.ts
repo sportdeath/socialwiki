@@ -21,6 +21,7 @@ export type ScanUpdate =
   | AdvertisementUpdate;
 export type DeviceUpdate =
   | { type: "devices"; devices: DeviceDescription[] }
+  | { type: "forgotten"; id: string }
   | { type: "connect" | "disconnect"; device: DeviceInfo }
   | { type: "inputreport"; id: string; reportId: number; data: DataView }
   | { type: "gattserverdisconnected"; id: string }

@@ -11,21 +11,24 @@ function alternate(value: object) {
   return { ...fields(value, ["alternateSetting", "interfaceClass", "interfaceSubclass", "interfaceProtocol", "interfaceName"]),
     endpoints: list(value, "endpoints", ep => fields(ep, ["endpointNumber", "direction", "type", "packetSize"])) };
 }
-function configuration(value: object) {
+function configuration(value: object, opened: boolean) {
   return { ...fields(value, ["configurationValue", "configurationName"]), interfaces: list(value, "interfaces", iface => ({
-    ...fields(iface, ["interfaceNumber", "claimed"]), alternates: list(iface, "alternates", alternate),
+    interfaceNumber: Reflect.get(iface, "interfaceNumber"), claimed: opened && Reflect.get(iface, "claimed"),
+    alternates: list(iface, "alternates", alternate),
     alternate: alternate(Reflect.get(iface, "alternate")),
   })) };
 }
-export function describeDevice(kind: HardwareKind, device: EventTarget): DeviceState {
+export function describeDevice(kind: HardwareKind, device: EventTarget, ownsDevice: boolean): DeviceState {
   if (kind === "bluetooth") return fields(device, ["name"]);
   if (kind === "serial") return { info: Reflect.get(device, "getInfo").call(device), connected: Reflect.get(device, "connected") };
-  if (kind === "hid") return fields(device, ["opened", "vendorId", "productId", "productName", "collections"]);
+  const opened = ownsDevice && Reflect.get(device, "opened");
+  if (kind === "hid") return { opened, ...fields(device, ["vendorId", "productId", "productName", "collections"]) };
   const current = Reflect.get(device, "configuration");
-  return { ...fields(device, ["opened", "usbVersionMajor", "usbVersionMinor", "usbVersionSubminor",
+  return { opened, ...fields(device, ["usbVersionMajor", "usbVersionMinor", "usbVersionSubminor",
     "deviceClass", "deviceSubclass", "deviceProtocol", "vendorId", "productId", "deviceVersionMajor",
     "deviceVersionMinor", "deviceVersionSubminor", "manufacturerName", "productName", "serialNumber"]),
-    configurations: list(device, "configurations", configuration), configuration: current ? configuration(current) : null };
+    configurations: list(device, "configurations", item => configuration(item, opened)),
+    configuration: current ? configuration(current, opened) : null };
 }
 export function transferResult(value: unknown) {
   if (!value || typeof value !== "object") return value;

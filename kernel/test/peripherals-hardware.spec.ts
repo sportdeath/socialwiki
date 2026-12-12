@@ -228,8 +228,9 @@ it("keeps GATT services scoped, delivers notifications and invalidates handles o
 
 it("keeps USB choices scoped and returns transfer data and packet descriptors", async () => {
   const data = new DataView(Uint8Array.of(0x24).buffer);
+  const configuration = { interfaces: [{ interfaceNumber: 0, claimed: true, alternate: {} }] };
   const usb = Object.assign(new EventTarget(), {
-    vendorId: 42, productId: 5, configuration: null, configurations: [], opened: false,
+    vendorId: 42, productId: 5, configuration, configurations: [configuration], opened: false,
     async open() { this.opened = true; },
     async close() { this.opened = false; },
     async transferIn(_endpoint: number, _length: number) { return { status: "ok", data }; },
@@ -250,6 +251,10 @@ it("keeps USB choices scoped and returns transfer data and packet descriptors", 
   expect((await selected.isochronousTransferIn(1, [1])).packets[0].data.getUint8(0)).toBe(0x24);
   expect(await chat.getDevices()).toEqual([]);
   expect(ask).toHaveBeenCalledTimes(1);
+  const other = await chat.requestDevice({ filters: [] });
+  expect(selected.configuration.interfaces[0].claimed).toBe(true);
+  expect(other.configuration.interfaces[0].claimed).toBe(false);
+  expect(other.configurations[0].interfaces[0].claimed).toBe(false);
   await selected.forget();
   expect(usb.opened).toBe(false);
   expect(await drawing.getDevices()).toEqual([]);
@@ -287,7 +292,54 @@ it("serializes hardware ownership, delivers HID reports and releases the device 
   await chat.close();
 });
 
-it("moves bytes through both serial streams and releases their native locks on teardown", async () => {
+it("forgets a device across the same scope without closing a different scope's lease", async () => {
+  const hid = Object.assign(new EventTarget(), {
+    opened: false, async open() { this.opened = true; }, async close() { this.opened = false; },
+    async sendReport() {}, async forget() {},
+  });
+  const { scope } = setup("hid", hid);
+  const tab = scope("music"), sibling = scope("music"), other = scope("game");
+  const [first] = await tab.requestDevice({ filters: [] });
+  await first.open();
+  const [second] = await sibling.getDevices();
+  const [unrelated] = await other.requestDevice({ filters: [] });
+  expect(unrelated.opened).toBe(false);
+  await unrelated.forget();
+  expect(hid.opened).toBe(true);
+  const report = vi.fn();
+  first.addEventListener("inputreport", report);
+  await second.forget();
+  hid.dispatchEvent(new Event("inputreport"));
+  expect(report).not.toHaveBeenCalled();
+  expect(hid.opened).toBe(false);
+  expect(first.opened).toBe(false);
+  await expect(first.sendReport()).rejects.toMatchObject({ name: "InvalidStateError" });
+  expect(await tab.getDevices()).toEqual([]);
+});
+
+it("releases a disconnected device and drops a late transfer from its earlier connection", async () => {
+  const transfer = Promise.withResolvers<DataView>();
+  const hid = Object.assign(new EventTarget(), {
+    opened: false, async open() { this.opened = true; }, async close() { this.opened = false; },
+    receiveFeatureReport: vi.fn(() => transfer.promise),
+  });
+  const { scope, native } = setup("hid", hid);
+  const [first] = await scope("drawing").requestDevice({ filters: [] });
+  const [next] = await scope("other").requestDevice({ filters: [] });
+  await first.open();
+  const pending = first.receiveFeatureReport();
+  await vi.waitFor(() => expect(hid.receiveFeatureReport).toHaveBeenCalledOnce());
+  native.dispatchEvent(Object.assign(new Event("disconnect"), { device: hid }));
+  await vi.waitFor(() => expect(hid.opened).toBe(false));
+  native.dispatchEvent(Object.assign(new Event("connect"), { device: hid }));
+  await next.open();
+  transfer.resolve(new DataView(new ArrayBuffer(1)));
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(first.opened).toBe(false);
+  expect(next.opened).toBe(true);
+});
+
+function serialPort() {
   const write = vi.fn();
   const serial = Object.assign(new EventTarget(), {
     getInfo: () => ({ usbVendorId: 11 }), connected: true,
@@ -295,7 +347,11 @@ it("moves bytes through both serial streams and releases their native locks on t
     writable: new WritableStream<Uint8Array>({ write }),
     open: vi.fn(async (_options: object) => {}), close: vi.fn(async () => {}),
   });
-  const { scope } = setup("serial", serial);
+  return { serial, write, ...setup("serial", serial) };
+}
+
+it("moves bytes through both serial streams and releases their native locks on teardown", async () => {
+  const { serial, write, scope } = serialPort();
   const port = await scope("drawing").requestPort();
   expect(port.getInfo()).toEqual({ usbVendorId: 11 });
   await port.open({ baudRate: 9600 });
@@ -310,6 +366,18 @@ it("moves bytes through both serial streams and releases their native locks on t
   window.dispatchEvent(new Event("pagehide"));
   await vi.waitFor(() => expect(serial.close).toHaveBeenCalledTimes(1));
   expect(serial.writable.locked || serial.readable.locked).toBe(false);
+});
+
+it("disconnects a serial port even if the page never reads its input", async () => {
+  const { serial, scope, native } = serialPort();
+  const port = await scope("drawing").requestPort();
+  await port.open({ baudRate: 9600 });
+  serial.connected = false;
+  native.dispatchEvent(Object.assign(new Event("disconnect"), { port: serial }));
+  expect(port.readable).toBeNull();
+  expect(port.writable).toBeNull();
+  await vi.waitFor(() => expect(serial.close).toHaveBeenCalledOnce());
+  expect(serial.readable.locked || serial.writable.locked).toBe(false);
 });
 
 it("leaves a denied hardware chooser unopened", async () => {
