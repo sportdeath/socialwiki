@@ -478,6 +478,7 @@ function setup() {
         debouncing,
         download,
         duplicatePublishName,
+        editParams,
         editorHtml,
         guideError,
         guideText,
