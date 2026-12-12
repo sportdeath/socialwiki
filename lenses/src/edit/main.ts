@@ -117,6 +117,7 @@ function setup() {
     const siteName = ref("");
     const siteQuery = ref("");
     const editParams = ref(new URLSearchParams());
+    const draftUnavailable = computed(() => editParams.value.get("draftUnavailable") === "1");
     const siteAddress = computed(() =>
         composeAddress(siteName.value, siteQuery.value),
     );
@@ -470,6 +471,7 @@ function setup() {
 
     return {
         activeProtection,
+        draftUnavailable,
         activeProtectionTrustSource,
         aiResultPasted,
         authoringGuideUrl,
