@@ -9,6 +9,7 @@ import {
     useTemplateRef,
 } from "vue";
 import SourceEditor, { type SourceEditorHandle } from "./SourceEditor/main";
+import RedirectNotice from "../utils/RedirectNotice/main";
 import PathChoices, { type EditPath } from "./PathChoices/main";
 import AiEditor from "./AiEditor/main";
 import DuplicateEditor from "./DuplicateEditor/main";
@@ -63,6 +64,7 @@ function setup() {
     // Initialize the editor, diff and preview with the existing HTML
     const editorHtml = ref("");
     const previewHtml = ref("");
+    const preview = ref<HTMLElement | null>(null);
     // The minimal base is only a starting point for the code and local paths.
     // AI creation stays full screen until there is an actual result.
     const hasWorkingDocument = computed(() =>
@@ -491,6 +493,7 @@ function setup() {
         openPublishDialog,
         openDuplicatePublishDialog,
         pasteAiResult,
+        preview,
         previewHtml,
         previewRoute,
         previewTranscludeId,
@@ -514,6 +517,6 @@ function setup() {
 
 createApp({
     template: "#edit-template",
-    components: { SourceEditor, PathChoices, AiEditor, DuplicateEditor, LocalEditor, PublishDialog, ProtectedDialog },
+    components: { SourceEditor, PathChoices, AiEditor, DuplicateEditor, LocalEditor, PublishDialog, ProtectedDialog, RedirectNotice },
     setup,
 }).use(GraffitiPlugin, { graffiti: new window.Graffiti() }).mount("#app");

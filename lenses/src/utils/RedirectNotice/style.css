@@ -1,0 +1,21 @@
+.redirect-notice {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    background: Canvas;
+    color: CanvasText;
+    border-bottom: 1px solid;
+    font: 1rem system-ui;
+}
+
+.redirect-notice span {
+    flex: 1 1 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

@@ -1,0 +1,7 @@
+<template id="redirect-notice-template">
+    <aside v-if="pending" class="redirect-notice">
+        <span role="status">This page wants to open {{ pending.to }}</span>
+        <button type="button" @click="follow">Follow redirect</button>
+        <button type="button" @click="stay">Stay here</button>
+    </aside>
+</template>

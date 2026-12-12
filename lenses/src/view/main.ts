@@ -6,6 +6,7 @@ import {
 } from "@graffiti-garden/wrapper-vue";
 import type { TranscludeElement } from "../../../kernel/src/transclude/element";
 import { lensesUrl } from "../utils/locator";
+import RedirectNotice from "../utils/RedirectNotice/main";
 import {
   siteStateSchema,
   normalizeSiteVersions,
@@ -252,6 +253,6 @@ function setup() {
   return { transclude, displayedSiteName, siteQuery, displayed, onChildMetadata };
 }
 
-createApp({ template: "#app-template", setup })
+createApp({ template: "#app-template", components: { RedirectNotice }, setup })
   .use(GraffitiPlugin, { graffiti: new window.Graffiti() })
   .mount("#app");
