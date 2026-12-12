@@ -33,10 +33,6 @@ To function properly, all Social.Wiki documents must include the kernel via a li
 
 ## Development
 
-Edit links can use `baseDocument` to open an existing Graffiti HTML media URL.
-Small drafts travel in the URL. For large drafts, refreshing can reopen the
-published revision but loses unpublished changes. Download a copy before leaving.
-
 To develop locally:
 
 ```bash
