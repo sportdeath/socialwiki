@@ -65,9 +65,10 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
             const captured = display ? await native.getDisplayMedia(constraints) : await native.getUserMedia(constraints);
             if (stopped) { captured.getTracks().forEach((track) => track.stop()); return; }
             stream = captured;
-            if (display) {
-              if (!stream.getVideoTracks().length) throw new DOMException("No screen was selected.", "NotReadableError");
-              emit({ type: "captureTracks", kinds: stream.getAudioTracks().length ? ["video", "audio"] : ["video"] });
+            const videoTrack = constraints.video && stream.getVideoTracks()[0];
+            const audioTrack = constraints.audio && stream.getAudioTracks()[0];
+            if ((constraints.video && !videoTrack) || (!display && constraints.audio && !audioTrack)) {
+              throw new DOMException("The selected source did not provide the requested tracks.", "NotReadableError");
             }
             const publishState = (track: MediaStreamTrack) => emit({ type: "trackState", track: trackInfo(track) });
             for (const track of stream.getTracks()) {
@@ -76,14 +77,12 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
               track.addEventListener("mute", state);
               track.addEventListener("unmute", state);
             }
-            if (constraints.video) {
-              const track = stream.getVideoTracks()[0];
+            if (videoTrack) {
               // Resizing a shared window changes its settings without a mute event.
-              video = createVideoSender(track, fail, () => publishState(track));
-              emit({ type: "video", port: video.port, track: trackInfo(track) });
+              video = createVideoSender(videoTrack, fail, () => publishState(videoTrack));
+              emit({ type: "video", port: video.port, track: trackInfo(videoTrack), hasAudio: !!audioTrack });
             }
-            if (constraints.audio && stream.getAudioTracks().length) {
-              const track = stream.getAudioTracks()[0];
+            if (audioTrack) {
               audio = createAudioEndpoint(fail);
               audioTimer = setTimeout(() => fail(new DOMException(
                 `Capture opened, but the host audio context did not start (${audio!.context.state}).`,
@@ -91,12 +90,12 @@ export function createMediaAdapter(native: MediaDevices | undefined = navigator.
               await audio.ready;
               clearTimeout(audioTimer);
               if (stopped) return;
-              const channels = track.getSettings().channelCount ?? 1;
+              const channels = audioTrack.getSettings().channelCount ?? 1;
               const sender = audio.node("send", channels);
-              audio.context.createMediaStreamSource(new MediaStream([track])).connect(sender);
+              audio.context.createMediaStreamSource(new MediaStream([audioTrack])).connect(sender);
               sender.connect(audio.context.destination); // The sender outputs silence, never microphone monitoring.
               audioPort = sender.port;
-              emit({ type: "audio", port: sender.port, channels, track: trackInfo(track) });
+              emit({ type: "audio", port: sender.port, channels, track: trackInfo(audioTrack) });
             }
           })().catch(fail);
           return { stop, async send(value) {

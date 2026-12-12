@@ -3,7 +3,7 @@ import { installAudioOutput } from "../src/bridges/peripherals/adapters/media/ou
 import { createOutputAdapter } from "../src/bridges/peripherals/adapters/media/output-host";
 import { createPeripheralsHost } from "../src/bridges/peripherals/host";
 import { createPeripheralPermissions, type AskPermission } from "../src/bridges/peripherals/permissions";
-import type { PeripheralsService, PeripheralUpdate } from "../src/bridges/peripherals/shared";
+import type { PeripheralSink, PeripheralsService, PeripheralUpdate } from "../src/bridges/peripherals/shared";
 
 vi.mock("../src/bridges/peripherals/adapters/media/audio", () => ({
   createAudioEndpoint: () => ({
@@ -84,6 +84,26 @@ it.each(["before", "during", "after"])("routes a stream attached %s speaker sele
   expect(audio.srcObject).toBe(replacement);
   expect(Object.hasOwn(audio, "srcObject")).toBe(false);
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it("announces a chosen speaker once and removes it on revocation", async () => {
+  const devices = new EventTarget() as EventTarget & { selectAudioOutput(): Promise<MediaDeviceInfo> };
+  const changed = vi.fn();
+  devices.addEventListener("devicechange", changed);
+  let revoke!: PeripheralSink;
+  const speakers = installAudioOutput({ features: { audioOutput: true }, start(_, update) {
+    revoke = update;
+    queueMicrotask(() => update({ type: "data", value: { deviceId: "desk" } }));
+    return { stop() {} };
+  } }, devices);
+  await devices.selectAudioOutput();
+  const current = await devices.selectAudioOutput();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(speakers()).toEqual([current]);
+  revoke({ type: "error", name: "NotAllowedError", message: "Revoked" });
+  expect(speakers()).toEqual([]);
+  expect(changed).toHaveBeenCalledTimes(2);
+  await expect(new Audio().setSinkId("desk")).rejects.toMatchObject({ name: "NotFoundError" });
 });
 
 it("keeps ordinary playback available if live stream setup fails", async () => {

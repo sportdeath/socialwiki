@@ -112,6 +112,12 @@ describe("guarded camera and microphone", () => {
     expect(getDisplayMedia).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects a missing microphone track without waiting for a transport that cannot start", async () => {
+    const s = setup();
+    s.getUserMedia.mockResolvedValueOnce(new Stream() as unknown as MediaStream);
+    await expect(s.capture({ audio: true })).rejects.toMatchObject({ name: "NotReadableError" });
+  });
+
   it("authorizes both devices before making one native capture request", async () => {
     const ask = vi.fn<AskPermission>(async () => ({ allow: true, remember: false }));
     const s = setup(ask);

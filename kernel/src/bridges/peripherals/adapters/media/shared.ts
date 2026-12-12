@@ -11,10 +11,9 @@ export type TrackInfo = {
 export type MediaCommand = { type: "stopTrack"; kind: MediaKind }
   | { type: "applyConstraints"; kind: MediaKind; constraints: MediaTrackConstraints };
 export type MediaEvent = { type: "trackEnded"; kind: MediaKind }
-  | { type: "captureTracks"; kinds: MediaKind[] }
   | { type: "trackState"; track: TrackInfo }
   | { type: "audio"; port: MessagePort; channels: number; track: TrackInfo }
-  | { type: "video"; port: MessagePort; track: TrackInfo };
+  | { type: "video"; port: MessagePort; track: TrackInfo; hasAudio: boolean };
 
 /** Only audio/video select devices. Native capture validates constraint dictionaries. */
 export function normalizeConstraints(value: MediaStreamConstraints = {}): MediaStreamConstraints {
@@ -29,7 +28,9 @@ export function normalizeConstraints(value: MediaStreamConstraints = {}): MediaS
 }
 export function displayConstraints(input: DisplayMediaStreamOptions = {}): DisplayMediaStreamOptions {
   if (!input || typeof input !== "object" || input.video === false) throw new TypeError("Screen capture requires video.");
-  return { ...structuredClone(input), video: input.video ?? true };
+  const constraints = structuredClone(input);
+  constraints.video ??= true;
+  return constraints;
 }
 export function trackInfo(track: MediaStreamTrack): TrackInfo {
   // Capture handles can be restricted to the host origin. The browser does

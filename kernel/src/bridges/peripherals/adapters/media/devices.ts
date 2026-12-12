@@ -40,12 +40,15 @@ export function watchMediaDevices(native: MediaDevices, context: AdapterContext,
   const unsubscribe = watch ? context.permissions.subscribe(refresh) : () => {};
   if (watch) native.addEventListener("devicechange", refresh);
   refresh();
-  return { stop() { stopped = true; unsubscribe(); native.removeEventListener("devicechange", refresh); } };
+  return { stop() {
+    stopped = true;
+    unsubscribe();
+    if (watch) native.removeEventListener("devicechange", refresh);
+  } };
 }
 
 export function createDeviceListing(service: Pick<PeripheralsService, "start">, target: EventTarget) {
   const sessions = new Map<PeripheralSession, (error: Error) => void>();
-  let watching = false;
   function start(watch: boolean, receive: (devices: MediaDeviceInfo[]) => void, fail: (error: Error) => void) {
     let session: PeripheralSession;
     session = service.start({ source: [], capability: "media", method: watch ? "watchDevices" : "enumerateDevices", args: [] }, (event) => {
@@ -58,6 +61,7 @@ export function createDeviceListing(service: Pick<PeripheralsService, "start">, 
         ...(info.kind !== "audiooutput" ? { getCapabilities: () => structuredClone(capabilities ?? {}) } : {}) })));
     });
     sessions.set(session, fail);
+    return () => { if (sessions.delete(session)) session.stop(); };
   }
   window.addEventListener("pagehide", () => {
     for (const [session, fail] of sessions) { session.stop(); fail(new DOMException("Document closed.", "AbortError")); }
@@ -66,13 +70,11 @@ export function createDeviceListing(service: Pick<PeripheralsService, "start">, 
   return {
     enumerateDevices: () => new Promise<MediaDeviceInfo[]>((resolve, reject) => start(false, resolve, reject)),
     watch() {
-      if (watching) return;
-      watching = true;
       let initial = true;
-      start(true, () => {
+      return start(true, () => {
         if (!initial) target.dispatchEvent(new Event("devicechange"));
         initial = false;
-      }, () => { watching = false; });
+      }, () => {});
     },
   };
 }

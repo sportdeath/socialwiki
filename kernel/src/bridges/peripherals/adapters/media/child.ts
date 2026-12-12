@@ -1,5 +1,5 @@
 import type { PeripheralsService } from "../../shared";
-import { eventAttribute } from "../events";
+import { watchEvent } from "../events";
 import { createDeviceListing } from "./devices";
 import { installAudioOutput } from "./output-child";
 import { captureMedia } from "./capture";
@@ -9,21 +9,15 @@ export function installMediaAdapter(service: PeripheralsService) {
   if (!service.features.media && !service.features.displayCapture && !service.features.audioOutput) return;
   // Do not retain native methods that would operate on the opaque iframe.
   const devices = new EventTarget();
-  const outputs = installAudioOutput(service, devices);
+  const selectedSpeakers = installAudioOutput(service, devices);
   Object.defineProperty(devices, "getSupportedConstraints", { configurable: true,
     value: () => structuredClone(service.features.media ?? {}) });
   if (service.features.enumerateDevices) {
     const listing = createDeviceListing(service, devices);
-    Object.defineProperty(devices, "enumerateDevices", { value: async () => {
-      const available = await listing.enumerateDevices();
-      return !outputs.size ? available : [...available, ...outputs.values()];
-    } });
-    const add = devices.addEventListener.bind(devices);
-    devices.addEventListener = (type, callback, options) => {
-      if (type === "devicechange") listing.watch();
-      add(type, callback, options);
-    };
-    eventAttribute(devices, "devicechange");
+    Object.defineProperty(devices, "enumerateDevices", {
+      value: async () => [...await listing.enumerateDevices(), ...selectedSpeakers()],
+    });
+    watchEvent(devices, "devicechange", listing.watch);
   }
   if (service.features.media) Object.defineProperty(devices, "getUserMedia", { configurable: true, writable: true,
     value: createGetUserMedia(service) });

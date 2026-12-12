@@ -1,16 +1,19 @@
 import type { HostAdapter } from "../../shared";
 import { observeNotificationPermission } from "../notifications/state";
-import { permissionNames } from "./shared";
+import { permissionFeatures } from "./shared";
 
 /** A document is permitted only when both the site guard and browser permit it. */
 export function createPermissionsAdapter(native: Permissions | undefined = navigator.permissions): HostAdapter {
   return { prepare(method, args, context) {
     const descriptor = args[0] as PermissionDescriptor;
-    if (method !== "query" || !permissionNames.includes(descriptor?.name) || !context) {
+    const name: string = descriptor?.name;
+    if (method !== "query" || !permissionFeatures.has(name) || !context) {
       throw new TypeError("Unsupported permission query.");
     }
+    const capabilities = [name];
+    if (name === "midi" && (descriptor as MIDIOptions).sysex) capabilities.push("midi-sysex");
     return { permissions: [], start(update) {
-      if (descriptor.name === "notifications" && globalThis.Notification) {
+      if (name === "notifications" && globalThis.Notification) {
         return { stop: observeNotificationPermission(context, Notification, (permission) =>
           update({ type: "data", value: permission === "default" ? "prompt" : permission })) };
       }
@@ -19,10 +22,10 @@ export function createPermissionsAdapter(native: Permissions | undefined = navig
       let last: PermissionState | undefined;
       const refresh = () => {
         if (stopped) return;
-        const capabilities: string[] = [descriptor.name];
-        if (descriptor.name === "midi" && (descriptor as MIDIOptions).sysex) capabilities.push("midi-sysex");
         const states = capabilities.map(capability => context.permissions.state({ source: context.source, capability }));
         if (status) states.push(status.state);
+        // Each capture requires a new surface choice, even with a remembered wiki grant.
+        if (name === "display-capture") states.push("prompt");
         const state = states.includes("denied") ? "denied" : states.includes("prompt") ? "prompt" : "granted";
         if (state === last) return;
         last = state;

@@ -43,8 +43,11 @@ export function createSpeakerRoute(service: Pick<PeripheralsService, "start">,
         // Only media elements need their private context after a route ends.
         if (output.context && !active && !pending) cleanups.delete(dispose);
         session.stop();
-        sender?.port.postMessage(null);
-        sender?.disconnect();
+        if (sender) {
+          sender.onprocessorerror = null;
+          sender.port.postMessage(null);
+          sender.disconnect();
+        }
         port?.close();
         if (playing && error && endpoint.context.state !== "closed") output.lost();
         reject(error ?? new DOMException("Speaker route ended.", "AbortError"));

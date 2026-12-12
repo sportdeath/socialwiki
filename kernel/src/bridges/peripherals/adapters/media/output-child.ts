@@ -5,33 +5,38 @@ import { restoreError } from "../errors";
 import { routeStreams } from "./output-stream";
 
 export function installAudioOutput(service: Pick<PeripheralsService, "features" | "start">, devices: EventTarget) {
-  const selected = new Map<string, MediaDeviceInfo>();
-  if (!service.features.audioOutput) return selected;
+  if (!service.features.audioOutput) return () => [];
+  const selected = new Map<string, { device: MediaDeviceInfo; stop(): void }>();
   const cleanups = new Set<() => void>();
-  const selections = new Map<string, () => void>();
-  window.addEventListener("pagehide", () => { for (const stop of cleanups) stop(); }, { once: true });
+  window.addEventListener("pagehide", () => {
+    selected.clear();
+    for (const stop of cleanups) stop();
+  }, { once: true });
   Object.defineProperty(devices, "selectAudioOutput", { value: (options: {deviceId?: string} = {}) =>
     new Promise((resolve, reject) => {
       if (navigator.userActivation?.isActive === false) throw new DOMException("Choose a speaker from a click.", "InvalidStateError");
       let chosen: string | undefined;
-      const stop = (error = new DOMException("Speaker selection ended.", "AbortError")) => {
+      const stop = (error: Error = new DOMException("Speaker selection ended.", "AbortError")) => {
         session.stop(); cleanups.delete(stop);
-        if (chosen && selections.get(chosen) === stop) { selections.delete(chosen); selected.delete(chosen); }
+        if (chosen && selected.get(chosen)?.stop === stop) {
+          selected.delete(chosen);
+          devices.dispatchEvent(new Event("devicechange"));
+        }
         reject(error);
       };
       const session = service.start({ source: [], capability: "audio-output", method: "select", args: [options.deviceId ?? ""] }, event => {
         if (event.type !== "data") {
-          if (event.type === "error") reject(restoreError(event));
-          stop();
+          stop(event.type === "error" ? restoreError(event) : undefined);
           return;
         }
         const info = event.value as MediaDeviceInfo;
-        const device = { ...info, toJSON: () => ({ ...info }) };
+        const device = Object.freeze({ ...info, toJSON: () => ({ ...info }) });
         chosen = info.deviceId;
-        selections.get(chosen)?.();
-        selections.set(chosen, stop);
-        selected.set(info.deviceId, device);
+        const previous = selected.get(chosen);
+        selected.set(chosen, { device, stop });
+        previous?.stop();
         resolve(device);
+        if (!previous) devices.dispatchEvent(new Event("devicechange"));
       });
       cleanups.add(stop);
     }) });
@@ -101,5 +106,5 @@ export function installAudioOutput(service: Pick<PeripheralsService, "features" 
       }
       await route.set(id);
     } });
-  return selected;
+  return () => Array.from(selected.values(), choice => choice.device);
 }

@@ -8,15 +8,16 @@ export function createAudioEndpoint(fail: (error: unknown) => void,
   }
   const context = options.context ?? new AudioContext({ sampleRate: options.sampleRate ?? 48000 });
   let stopped = false;
+  const report = (error: unknown) => { if (!stopped) fail(error); };
   // Call resume synchronously, while the app's click/tap activation is still available.
   const running = options.context ? undefined : context.resume();
   // Safari rejects blob URLs created in opaque sandboxed frames. Keep the module
   // inline with a data URL, which does not depend on the frame's origin.
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(`(${registerAudioBridge.toString()})();`)}`;
   const ready = Promise.all([running, context.audioWorklet.addModule(url)]);
-  void ready.catch(fail);
+  void ready.catch(report);
   if (!options.context) context.onstatechange = () => {
-    if (context.state === "closed") fail(new DOMException("The local audio context closed.", "NotReadableError"));
+    if (context.state === "closed") report(new DOMException("The local audio context closed.", "NotReadableError"));
   };
   return {
     context, ready,
@@ -31,7 +32,7 @@ export function createAudioEndpoint(fail: (error: unknown) => void,
       // The receiver's second output stays silent. Drive it before an app attaches
       // a recorder/player to the returned stream, without monitoring the microphone.
       if (direction === "receive") node.connect(context.destination, 1);
-      node.onprocessorerror = () => fail(new DOMException("The local audio processor failed.", "NotReadableError"));
+      node.onprocessorerror = () => report(new DOMException("The local audio processor failed.", "NotReadableError"));
       return node;
     },
     stop() {

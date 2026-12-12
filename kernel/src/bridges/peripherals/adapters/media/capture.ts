@@ -51,10 +51,6 @@ export function captureMedia(service: Pick<PeripheralsService, "start">, constra
         if (closed) return;
         if (event.type !== "data") { finish(event.type === "error" ? restoreError(event) : undefined); return; }
         const signal = event.value as MediaEvent;
-        if (signal.type === "captureTracks") {
-          if (!signal.kinds.includes("audio")) { waiting.delete("audio"); audio?.stop(); audio = undefined; }
-          return;
-        }
         if (signal.type === "trackState") { receivers.get(signal.track.kind)?.group.update(signal.track); return; }
         if (signal.type === "trackEnded") {
           if (waiting.size) { finish(); return; }
@@ -76,6 +72,8 @@ export function captureMedia(service: Pick<PeripheralsService, "start">, constra
             receivers.set(kind, { group, stop() { signal.port.close(); endpoint.stop(); } });
             void receiveAudio(endpoint, signal.port, signal.channels).then((track) => received(kind, track)).catch(finish);
           } else if (signal.type === "video") {
+            // The chosen surface may not offer audio even when requested.
+            if (!signal.hasAudio && waiting.delete("audio")) audio?.stop();
             const receiver = createVideoReceiver(signal.port, signal.track, finish);
             receivers.set(kind, { group, stop: receiver.stop });
             void receiver.ready.then((track) => received(kind, track)).catch(finish);
