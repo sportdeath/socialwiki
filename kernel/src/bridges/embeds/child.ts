@@ -1,5 +1,5 @@
 import type { EventsChild } from "../events/child";
-import { EMBEDS, observeFrames, prepareEmbed, type Layer } from "./frames";
+import { EMBEDS, interceptEmbeds, observeFrames, prepareEmbed, type Layer } from "./frames";
 import { layout } from "./layout";
 import { EMBED_ACTION, installPlayerWindows, type EmbedAction, type Send } from "./messages";
 import { scrollFrame, syncWheel } from "./scroll";
@@ -81,6 +81,7 @@ export function installEmbedsChild(events: EventsChild, origin: string): SetEmbe
   }
 
   const authored = new Set<HTMLIFrameElement>();
+  interceptEmbeds(origin);
   observeFrames(frame => {
     const embed = prepareEmbed(frame, origin);
     const previous = layers.get(frame)?.content;

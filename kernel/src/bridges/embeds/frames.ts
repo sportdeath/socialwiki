@@ -8,9 +8,9 @@ export type Layer = { id: number; layout: Layout | null; content: Layer[] | Embe
 export const EMBEDS = "sw-embed-layout";
 const placeholder = "<!-- Social.Wiki external iframe -->";
 
-export function externalUrl(src: string, hostOrigin: string) {
+export function externalUrl(src: string, hostOrigin: string, base?: string) {
   let url: URL;
-  try { url = new URL(src); } catch { return; }
+  try { url = new URL(src, base); } catch { return; }
   if (url.protocol !== "https:" && url.protocol !== "http:") return;
   if (url.origin === hostOrigin || url.username || url.password) return;
   // A literal host only. Wildcards and delimiters would change frame-src.
@@ -18,22 +18,27 @@ export function externalUrl(src: string, hostOrigin: string) {
   return url;
 }
 
-export function prepareEmbed(frame: HTMLIFrameElement, origin: string) {
+// srcdoc takes precedence over src. Set it before a live frame can navigate,
+// keeping the author's URL and layout without loading a second player.
+function prepareSource(frame: HTMLIFrameElement, origin: string, src: string) {
+  if (!src) return;
   const current = frame.getAttribute("srcdoc");
   if (current !== null && current !== placeholder) return;
   // Preserve an author's deliberate choice of an opaque sandbox.
-  const sandboxed = frame.hasAttribute("sandbox");
-  const url = (!sandboxed || frame.sandbox.contains("allow-same-origin")) &&
-    externalUrl(frame.src, origin);
+  if (frame.hasAttribute("sandbox") && !frame.sandbox.contains("allow-same-origin")) return;
+  const url = externalUrl(src, origin, frame.baseURI);
+  if (url && current === null) frame.srcdoc = placeholder;
+  return url;
+}
+
+export function prepareEmbed(frame: HTMLIFrameElement, origin: string) {
+  const url = prepareSource(frame, origin, frame.src);
   if (!url) {
-    if (current === placeholder) frame.removeAttribute("srcdoc");
+    if (frame.getAttribute("srcdoc") === placeholder) frame.removeAttribute("srcdoc");
     return;
   }
-  // srcdoc takes precedence over src, keeping the original URL, styles and
-  // layout in the app without running a second copy of the player.
-  if (current === null) frame.srcdoc = placeholder;
   return { src: url.href, title: frame.title, allow: frame.getAttribute("allow") ?? "", fullscreen: frame.hasAttribute("allowfullscreen"),
-    scripts: !sandboxed || frame.sandbox.contains("allow-scripts"),
+    scripts: !frame.hasAttribute("sandbox") || frame.sandbox.contains("allow-scripts"),
     referrerPolicy: frame.getAttribute("referrerpolicy")?.toLowerCase() ?? "", loading: frame.getAttribute("loading")?.toLowerCase() ?? "" };
 }
 
@@ -43,8 +48,51 @@ function scanFrames(node: ParentNode, visit: (frame: HTMLIFrameElement) => void)
 }
 
 // The browser can start a provider request before the child's observer runs.
-export function prepareEmbeds(document: Document, origin: string) {
-  scanFrames(document, frame => prepareEmbed(frame, origin));
+export function prepareEmbeds(root: ParentNode, origin: string) {
+  scanFrames(root, frame => prepareEmbed(frame, origin));
+  // A clone can start loading as soon as it's inserted.
+  for (const template of root.querySelectorAll("template")) {
+    if (template.content) prepareEmbeds(template.content, origin);
+  }
+}
+
+/** Only installed in the sandboxed app. Keep the observer for mounting and
+ * for changes that don't go through these setters. */
+export function interceptEmbeds(origin: string) {
+  const frames = HTMLIFrameElement.prototype;
+  const src = Object.getOwnPropertyDescriptor(frames, "src")!;
+  Object.defineProperty(frames, "src", {
+    ...src,
+    set(this: HTMLIFrameElement, value: string) {
+      prepareSource(this, origin, value);
+      src.set!.call(this, value);
+    },
+  });
+  const setAttribute = frames.setAttribute;
+  frames.setAttribute = function (name, value) {
+    if (name.toLowerCase() === "src") prepareSource(this, origin, value);
+    setAttribute.call(this, name, value);
+  };
+
+  // The parser bypasses JS setters. Use native innerHTML once, so scripts
+  // stay inert, and move the prepared nodes without re-parsing the markup.
+  const html = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML")!;
+  Object.defineProperty(Element.prototype, "innerHTML", {
+    ...html,
+    set(this: Element, value: string) {
+      if (!(this instanceof HTMLElement) || !/<iframe[\s/>]/i.test(value)) {
+        return html.set!.call(this, value);
+      }
+      // Preserve parsing contexts such as tables without constructing a
+      // second instance of an author's custom element.
+      const target = this.isConnected && !(this instanceof HTMLTemplateElement)
+        ? document.createElement(this.localName.includes("-") ? "div" : this.localName)
+        : this;
+      html.set!.call(target, value);
+      prepareEmbeds(target instanceof HTMLTemplateElement ? target.content : target, origin);
+      if (target !== this) this.replaceChildren(...target.childNodes);
+    },
+  });
 }
 
 /** Watch both parser-created frames and frames added or retargeted by scripts. */
