@@ -110,15 +110,16 @@ export class TranscludeFrame {
     const generation = this.#generation;
     let srcdoc = next.srcdoc;
     try {
-      const preparation = this.#installParentBridgeEndpoints.prepareFrame?.(iframe, this.#host);
-      // Bridges may need bootstrap data before the child's scripts execute.
-      if (preparation) await preparation;
-      if (generation !== this.#generation) return;
-
       const document = new DOMParser().parseFromString(srcdoc, "text/html");
       const script = document.querySelector<HTMLScriptElement>(
         'script[src="https://social.wiki/init.js"]',
       );
+      const preparation = this.#installParentBridgeEndpoints.prepareFrame?.(
+        iframe, this.#host, script ? document : undefined,
+      );
+      if (preparation) await preparation;
+      if (generation !== this.#generation) return;
+
       if (script) {
         script.removeAttribute("src");
         script.text = await this.#runtimeSource;

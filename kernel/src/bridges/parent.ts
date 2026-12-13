@@ -1,6 +1,8 @@
 import type { BridgedServices } from "./shared";
 import { installAutosizeParent } from "./autosize/parent";
 import { installEventsParent } from "./events/parent";
+import { prepareEmbeds } from "./embeds/frames";
+import { installEmbedsParent } from "./embeds/parent";
 import { installDocumentMetadataParent } from "./document-metadata/parent";
 import { installGraffitiParent } from "./graffiti/parent";
 import { installHistoryParent } from "./history/parent";
@@ -22,6 +24,7 @@ export function createParentBridgeEndpointInstaller(
     onEvent: (event: CustomEvent<unknown>) => void,
   ) => {
     const events = installEventsParent(iframe, onEvent);
+    const stopEmbeds = installEmbedsParent(iframe, events, bridgedServices.embeds);
     const metadataBridge = installDocumentMetadataParent(events);
     const navigationBridge = installNavigationParent(
       host,
@@ -39,6 +42,7 @@ export function createParentBridgeEndpointInstaller(
         navigationBridge.destroy();
         stopHistoryBridge();
         metadataBridge.destroy();
+        stopEmbeds();
         autosizeBridge.destroy();
         resolution.destroy();
         events.destroy();
@@ -50,8 +54,9 @@ export function createParentBridgeEndpointInstaller(
       setQuery: navigationBridge.setQuery,
     };
   };
-  install.prepareFrame = (iframe: HTMLIFrameElement, host: HTMLElement) => {
+  install.prepareFrame = (iframe: HTMLIFrameElement, host: HTMLElement, runtimeDocument?: Document) => {
     prepareGuardFrame(iframe, host, guardPath);
+    if (runtimeDocument) prepareEmbeds(runtimeDocument, guardPath[0]);
     return preparePeripheralsFrame(iframe, host, peripherals);
   };
   return install;
@@ -60,6 +65,6 @@ export function createParentBridgeEndpointInstaller(
 type InstalledBridgeEndpoints = ReturnType<typeof createParentBridgeEndpointInstaller>;
 export type ParentBridgeEndpointInstaller = {
   (...args: Parameters<InstalledBridgeEndpoints>): ReturnType<InstalledBridgeEndpoints>;
-  /** Finish bridge bootstrap before child scripts run. Does not install endpoints. */
-  prepareFrame?(iframe: HTMLIFrameElement, host: HTMLElement): void | Promise<void>;
+  /** Prepare the frame before navigation. Only documents loading init.js can be rewritten. */
+  prepareFrame?: InstalledBridgeEndpoints["prepareFrame"];
 };
