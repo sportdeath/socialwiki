@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Inside a document · Social.Wiki</title>
+  <script src="/init.js"></script>
+  <style>
+    * {box-sizing:border-box}
+    body {margin:0;background:#f5f6f3;color:#152b27;font:15px/1.5 system-ui,sans-serif}
+    main {max-width:1130px;margin:0 auto;padding:30px 24px}
+    header {display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #d2dad6;padding-bottom:18px}
+    strong {font-size:19px;letter-spacing:-.6px}
+    header span, small {color:#537067;font-size:13px}
+    h1 {font:normal clamp(33px,5vw,49px)/1.1 Georgia,serif;letter-spacing:-1.5px;margin:29px 0 8px}
+    h2 {margin:0;font-size:17px;letter-spacing:-.3px}
+    p {margin:0 0 16px}
+    .layout {display:grid;grid-template-columns:1.14fr 1fr;gap:20px;margin:26px 0 16px}
+    section,details {padding:20px;background:white;border:1px solid #d3ded8;border-radius:14px}
+    header a {font-weight:600;color:#175345}
+    #identities sw-transclude {height:255px}
+    #identities .layout {margin-top:16px}
+    .label {font:600 11px/1.5 system-ui;letter-spacing:1.2px;color:#537067;text-transform:uppercase}
+    .line {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    sw-transclude {display:block;width:100%;height:465px;margin-top:16px}
+    .buttons {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 10px}
+    button {font:600 14px system-ui;border:0;background:#175345;color:white;border-radius:8px;padding:10px 14px;cursor:pointer}
+    button:disabled {opacity:.6}
+    label {font-size:14px;cursor:pointer}
+    input {accent-color:#175345;vertical-align:-1px;margin:0 5px 0 0}
+    .card {padding:16px;background:#f0f5f1;border-radius:10px;margin:15px 0}
+    output {display:block;margin-top:7px;overflow-wrap:anywhere}
+    code,pre {font:13px/1.5 ui-monospace,monospace}
+    pre {white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f5f1;border-radius:9px;padding:13px;margin:8px 0}
+    #tools > details {border:0;border-bottom:1px solid #e3e9e5;border-radius:0;padding:11px 0}
+    summary {cursor:pointer;font-weight:550}
+    summary::marker {color:#6a8c79}
+    #tools summary {font:13px ui-monospace,monospace}
+    #tools small {display:block;margin-left:18px}
+    #status {font-size:13px;color:#44655b;margin:4px 0 22px;min-height:20px}
+    #result {font:24px Georgia}
+    footer {padding:14px 2px;font-size:13px;color:#537067}
+    @media(max-width:770px){.layout{grid-template-columns:1fr}main{padding:16px}section{padding:14px}sw-transclude{height:520px}}
+  </style>
+</head>
+<body>
+<main>
+  <header><strong>Social.Wiki</strong><a id="switch" href="?demo=identity">Explore tool identity →</a></header>
+  <div id="inspector">
+  <h1>Inside a document</h1>
+  <p>Open an entry in the field guide. Read its source once, follow changes, or take over navigation.</p>
+  <div class="layout">
+    <section>
+      <div class="line"><h2>Field guide</h2><span class="label">Child document</span></div>
+      <sw-transclude id="guide" name="Field guide"></sw-transclude>
+    </section>
+    <section>
+      <div class="line"><h2>Inspector</h2><span class="label">Containing document</span></div>
+      <div class="buttons">
+        <button id="read" disabled>Read once</button>
+        <label><input type="checkbox" id="follow">Follow changes</label>
+      </div>
+      <div class="card">
+        <div class="line"><span class="label">Last reading</span><small id="method">No calls yet</small></div>
+        <output id="result">Choose Read once</output>
+      </div>
+      <label><input type="checkbox" id="hold">Hold the current entry</label>
+      <output id="status">The guide handles its own links.</output>
+      <h2>Tools from the guide</h2>
+      <div id="tools"></div>
+    </section>
+  </div>
+  <details><summary>How to inspect any document</summary>
+    <p>These lists come from the running documents. Open any tool to read its contract. Run this inside a document to see what its parent offers.</p>
+    <pre>const stop = tools.watch({}, (tool, { via }) => {
+  if (via === parent) console.log(tool.name, tool.source)
+})</pre>
+    <p>Read once calls the guide’s <code>getSource</code>. Follow changes provides a <code>receiveOutput</code> callback. Hold provides a new <code>navigate</code> tool to this guide. Unchecking it revokes the override and restores the default.</p>
+  </details>
+  </div>
+  <div id="identities" hidden>
+    <h1>Who called whom?</h1>
+    <p>Browser shares a tool from the garden map with Assistant. Try a call, then withdraw the tool.</p>
+    <label><input type="checkbox" id="share" checked>Share <code>getLocation</code> with Assistant</label>
+    <div class="layout">
+      <section>
+        <div class="line"><h2>Garden › Map</h2><span class="label">Registers the tool</span></div>
+        <sw-transclude id="view" name="View" permission-scope="inherit"></sw-transclude>
+      </section>
+      <section>
+        <div class="line"><h2>Assistant</h2><span class="label">Calls the tool</span></div>
+        <sw-transclude id="assistant" name="Assistant"></sw-transclude>
+      </section>
+    </div>
+    <details><summary>How Browser shares a tool</summary>
+      <p>Map is inside Garden, which is inside View. View inherits the browser’s permission scope, so its name drops out of the path. Assistant is a separate child of Browser.</p>
+      <pre>const schema = { properties: { name: { const: "getLocation" } } }
+const stop = tools.watch(schema, (tool, { via }) => {
+  if (via === view) return assistant.provideTool(tool)
+})</pre>
+      <p>The checkbox calls <code>stop()</code> to withdraw the offer. Map keeps its registration. The names describe each site, and the Guard IDs match the ones each site uses with Graffiti.</p>
+    </details>
+  </div>
+  <footer>All changes last for this visit. This example uses the local test kernel.</footer>
+</main>
+<template id="pane">
+  <meta charset="utf-8">
+  <script src="https://social.wiki/init.js"></script>
+  <style>
+    *{box-sizing:border-box}
+    body {margin:0;color:#152b27;font:14px/1.5 system-ui,sans-serif}
+    button {border:0;border-radius:8px;padding:10px 14px;background:#175345;color:white;font-weight:600;cursor:pointer}
+    button:disabled {opacity:.55;cursor:default}
+    article {background:#e9f1e3;padding:16px;border-radius:10px}
+    b {display:block;font:25px Georgia;margin-bottom:4px}
+    pre,code {font:13px/1.5 ui-monospace,monospace}
+    pre {overflow-wrap:anywhere;white-space:pre-wrap;background:#f3f6f4;border-radius:9px;margin:6px 0 12px;padding:10px}
+    pre strong {font:600 15px system-ui;display:block;margin-bottom:6px}
+    sw-transclude {display:block;width:100%;height:255px}
+    output {display:block;margin:12px 0;color:#346056}
+  </style>
+  <script>
+    function displayIdentity(box, identity) {
+      const path = document.createElement("strong")
+      path.textContent = identity.path.join(" › ")
+      box.replaceChildren(path, identity.id)
+    }
+  </script>
+</template>
+<template id="map-pane">
+  <article><b>Fern house</b>Selected place on a fictional garden map</article>
+  <p><code>caller</code> on the last approved call</p>
+  <pre id="caller">No calls yet</pre>
+  <script type="module">
+    await tools.register({
+      name: "getLocation",
+      description: "Read the selected place on this fictional map.",
+      outputSchema: { type: "string" },
+      execute(input, { caller }) {
+        displayIdentity(document.querySelector("#caller"), caller)
+        return "Fern house"
+      }
+    })
+  </script>
+</template>
+<template id="assistant-pane">
+  <code>tool.source</code>
+  <pre id="source">No tool shared</pre>
+  <button id="locate" disabled>Call getLocation</button>
+  <output id="answer" aria-live="polite"></output>
+  <script type="module">
+    const source = document.querySelector("#source")
+    const button = document.querySelector("#locate")
+    const answer = document.querySelector("#answer")
+    tools.watch({ properties: { name: { const: "getLocation" } } }, (tool, { via }) => {
+      if (via !== parent) return
+      displayIdentity(source, tool.source)
+      button.disabled = false
+      const call = async () => {
+        let result
+        try { result = "Selected place · " + await tools.call(tool) }
+        catch (error) { result = error.name === "NotAllowedError" ? "Permission denied" : error.message }
+        if (button.onclick === call) answer.textContent = result
+      }
+      button.onclick = call
+      return () => {
+        button.disabled = true
+        button.onclick = null
+        source.textContent = "No tool shared"
+        answer.textContent = ""
+      }
+    })
+  </script>
+</template>
+<template id="viewer">
+  <meta charset="utf-8">
+  <script src="https://social.wiki/init.js"></script>
+  <style>
+    * {box-sizing:border-box}body {font:14px/1.45 system-ui;color:#152b27;margin:0}
+    article {background:#d7e6d2;border-radius:11px;padding:19px;min-height:200px;position:relative;overflow:hidden}
+    article[data-tide] {background:#d4e9eb}
+    #flower {position:absolute;font-size:145px;line-height:1;right:-16px;top:25px;opacity:.13;pointer-events:none}
+    h2 {font:normal 33px Georgia;margin:9px 0}
+    p {margin:0 0 20px;max-width:30ch}
+    nav {display:flex;gap:5px;flex-wrap:wrap}
+    a {border:1px solid #789888;padding:6px 12px;border-radius:20px;color:#183e34;text-decoration:none}
+    a[aria-current=true] {background:#163d33;color:white}
+    h3 {margin:21px 0 6px;font-size:17px;letter-spacing:-.3px}
+    small {color:#527065;font-size:13px}details {padding:8px 0;border-bottom:1px solid #e3e9e5}
+    summary {cursor:pointer;font:13px ui-monospace,monospace}summary::marker {color:#6a8c79}
+    details small {display:block;margin:3px 0 0 18px}
+    pre {padding:9px;background:#f0f5f1;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px}
+  </style>
+  <article>
+    <small id="zone"></small><span id="flower" aria-hidden="true">✳</span>
+    <h2 id="entry"></h2><p id="caption"></p>
+    <nav><a href="?/Forest">Forest</a><a href="?/Shore">Shore</a></nav>
+  </article>
+  <h3>Tools from the inspector</h3>
+  <div id="supplied"></div>
+  <script type="module">
+    const snapshot = () => ({status: "ok", srcdoc: document.querySelector("article").outerHTML})
+    const sinks = new Set()
+    function send(tool) {
+      tools.call(tool, snapshot()).catch(error => {
+        if (error.name !== "InvalidStateError") reportError(error)
+      })
+    }
+    function render() {
+      const shore = window.address === "Shore"
+      document.querySelector("article").toggleAttribute("data-tide", shore)
+      document.querySelector("#zone").textContent = shore ? "02   /   INTERTIDAL" : "01   /   WOODLAND"
+      document.querySelector("#entry").textContent = shore ? "Sea lettuce" : "Sword fern"
+      document.querySelector("#caption").textContent = shore ? "A bright green sheet ripples in a shallow tide pool." : "Long evergreen fronds catch the light under the redwoods."
+      for (const link of document.links) link.setAttribute("aria-current", String(shore === (link.textContent === "Shore")))
+      for (const tool of sinks) send(tool)
+    }
+    render()
+    window.addEventListener("querychange", render)
+    await tools.register({
+      name: "getSource", description: "Read the current field guide entry.",
+      outputSchema: { type: "object", required: ["srcdoc", "status"], properties: { status: {const:"ok"}, srcdoc: {type:"string"} } },
+      execute: snapshot
+    })
+    tools.watch({}, (tool, { via }) => {
+      if (via !== parent || tool.name !== "receiveOutput") return
+      sinks.add(tool)
+      send(tool)
+      return () => sinks.delete(tool)
+    })
+    showTools(parent, document.querySelector("#supplied"))
+  </script>
+</template>
+<script>
+  function showTools(from, list) {
+    tools.watch({}, (tool, { via }) => {
+      if (via !== from) return
+      const item = document.createElement("details")
+      const name = document.createElement("summary")
+      const about = document.createElement("small")
+      const schemas = document.createElement("pre")
+      name.textContent = tool.name
+      about.textContent = tool.description
+      schemas.textContent = JSON.stringify(tool, null, 2)
+      item.append(name, about, schemas)
+      list.append(item)
+      return () => item.remove()
+    })
+  }
+  function showIdentity() {
+    const pane = document.querySelector("#pane").innerHTML
+    const view = document.querySelector("#view")
+    const assistant = document.querySelector("#assistant")
+    const share = document.querySelector("#share")
+    function wrap(name, html) {
+      const node = document.createElement("sw-transclude")
+      node.id = name.toLowerCase()
+      node.setAttribute("name", name)
+      node.setAttribute("srcdoc", pane + html)
+      return node.outerHTML
+    }
+    view.setAttribute("srcdoc", pane + wrap("Garden", wrap("Map", document.querySelector("#map-pane").innerHTML)))
+    assistant.setAttribute("srcdoc", pane + document.querySelector("#assistant-pane").innerHTML)
+    let stop
+    function update() {
+      stop?.()
+      if (!share.checked) return
+      const schema = { properties: { name: { const: "getLocation" } } }
+      stop = tools.watch(schema, (tool, { via }) => {
+        if (via === view) return assistant.provideTool(tool)
+      })
+    }
+    share.onchange = update
+    update()
+  }
+  if (self !== top) {
+    const panel = document.querySelector("#identities")
+    const link = document.querySelector("#switch")
+    function displayDemo() {
+      const identity = window.params.get("demo") === "identity"
+      if (identity && !document.querySelector("#view").hasAttribute("srcdoc")) showIdentity()
+      panel.hidden = !identity
+      document.querySelector("#inspector").hidden = identity
+      link.textContent = identity ? "← Field guide" : "Explore tool identity →"
+      link.setAttribute("href", identity ? "?demo=guide" : "?demo=identity")
+    }
+    window.addEventListener("paramschange", displayDemo)
+    displayDemo()
+    const guide = document.querySelector("#guide")
+    const source = document.querySelector("#viewer").content
+    const inspect = document.createElement("script")
+    inspect.textContent = showTools.toString()
+    source.append(inspect)
+    guide.setAttribute("srcdoc", document.querySelector("#viewer").innerHTML)
+    showTools(guide, document.querySelector("#tools"))
+    const display = (data, method) => {
+      const parsed = new DOMParser().parseFromString(data.srcdoc,"text/html")
+      document.querySelector("#result").textContent = parsed.querySelector("#entry")?.textContent ?? "No entry"
+      document.querySelector("#method").textContent = method
+    }
+    const read = document.querySelector("#read")
+    tools.watch({ properties: { name: { const: "getSource" } } }, (tool, { via, direct }) => {
+      if (via !== guide || !direct) return
+      read.disabled = false
+      read.onclick = async () => display(await tools.call(tool), "getSource")
+      return () => { read.disabled = true; read.onclick = null }
+    })
+    const status = document.querySelector("#status")
+    async function toggle(id, spec) {
+      const tool = await tools.register(spec)
+      let revoke
+      document.getElementById(id).onchange = event => {
+        revoke?.()
+        revoke = event.target.checked ? guide.provideTool(tool, { requirePermission: false }) : null
+      }
+    }
+    toggle("follow", {
+      name: "receiveOutput", description: "Update the inspector when the entry changes.",
+      inputSchema: {type:"object",required:["srcdoc"],properties:{srcdoc:{type:"string"}}},
+      outputSchema: {type:"null"},
+      execute(data, {via, direct}) {
+        if (via !== guide || !direct) throw Error("Unexpected sender")
+        display(data,"receiveOutput")
+        return null
+      }
+    })
+    toggle("hold", {
+      name:"navigate", description:"Hold links here and show the requested route.",
+      inputSchema:{type:"object",required:["to"],properties:{to:{type:"string"}}},
+      outputSchema:{type:"null"},
+      execute({to}, {via, direct}) {
+        if (via !== guide || !direct) throw Error("Unexpected sender")
+        status.textContent = "Held a request for " + to + ". Clear the checkbox to follow links again."
+        return null
+      }
+    })
+    document.querySelector("#hold").addEventListener("change",e=>{
+      status.textContent = e.target.checked ? "Try a link in the guide." : "The guide handles its own links."
+    })
+  }
+</script>
+</body>
+</html>

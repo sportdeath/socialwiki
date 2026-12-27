@@ -1,10 +1,8 @@
-import type { EventsChild } from "../events/child";
 import type { DocumentRouteState } from "../navigation/document-route";
-import { HISTORY_TRAVERSE_EVENT } from "./shared";
 
 /** Route-aware history traversal from a sandboxed document. */
 export function installHistoryChild(
-  events: EventsChild,
+  request: (delta: number) => void,
   documentRoute: DocumentRouteState,
 ) {
   const nativeGo = window.history.go.bind(window.history);
@@ -18,7 +16,7 @@ export function installHistoryChild(
       return;
     }
     if (!documentRoute.getDocumentRoute()) return;
-    events.emit(HISTORY_TRAVERSE_EVENT, { delta: step });
+    request(step);
   }
 
   // Chromium blocks a sandboxed iframe from traversing an ancestor's history.

@@ -2,9 +2,11 @@
 
 Social.Wiki is a system for collaboratively editing interactive apps that may include social features like messaging, microblogging, collaborative canvases, ridesharing, and so on. This guide provides context for creating and editing Social.Wiki apps. Social.Wiki apps are implemented as single HTML documents without companion files. They can store and share data through a system called Graffiti and most use Vue for reactivity. For security, Social.Wiki sites are heavily sandboxed. The Social.Wiki browser and editor are also built as Social.Wiki documents.
 
-This guide describes the Social.Wiki runtime, Graffiti's data model and API, and best practices.
+Write an ordinary HTML document. The **environment** supplies the URL, links and embedded documents. Use **Graffiti** for data that should survive a visit. Use **tools** to work with other documents that are open right now.
 
-## File Setup
+## Environment
+
+### File setup
 
 - A Social.Wiki document must be one readable, runnable HTML file with no companion files.
 - Include this in `<head>` before any other scripts:
@@ -49,7 +51,7 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
     .mount("#app")
   ```
 
-## Sandbox Restrictions
+### Sandbox restrictions
 
 The document runs in a sandboxed originless iframe. Most browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
 
@@ -92,6 +94,40 @@ The document runs in a sandboxed originless iframe. Most browser functionalities
 - For programmatic navigation: `window.navigate("https://example.com")`
 - Also works for relative navigation: `window.navigate("?/profile")`
 - You may use `history.back()`, `history.forward()`, or `history.go(n)` with nonzero `n`. Listen for `querychange` to observe route changes.
+
+### Transclusion By Source
+
+- A Social.Wiki document can be included within another Social.Wiki document by source HTML. Do NOT use a regular iframe. Use:
+  ```html
+  <sw-transclude :srcdoc="htmlString" :query="query"></sw-transclude>
+  ```
+- Attributes:
+  - `srcdoc` supplies the child's HTML; `query` supplies the state available as the child's `window.query`.
+  - `id` identifies the child for permissions; `name` is a human-readable label for permission prompts. `permission-scope="inherit"` shares the parent's permission scope; use it only for trusted children.
+  - `autosize="height"`, `"width"`, `"both"`, or `"inherit"` resizes the selected axes to fit child content; bare `autosize` means both. `"inherit"` passes on the parent's settings in nested transclusions. Used by some lenses (see below)
+    - If autosize detects a resize loop (e.g. from `height: 100vh`), it stops resizing that axis and lets the child scroll instead.
+  - `route` controls how navigation from the embedded document affects the browser URL and whether Back/Forward traverses the tab. Relative links start from the child's assigned location. It does not choose what loads.
+    - Usually, if a transclude is selectively displayed at a given query (e.g. `"?/profile"`), use that query as the child's route: `<sw-transclude ... route="?/profile"></sw-transclude>`
+    - Without `route`, query navigation updates only the embedded document, leaving the browser URL unchanged. Rooted and external navigation are ignored by default.
+    - Use `route=""` when the child occupies the parent’s route, as in a transparent wrapper.
+    - Use a route starting with `"#/"` to give the child an absolute route independent of its parent (see Sites below).
+
+### Sites and Transclusion by Reference
+
+- Social.Wiki documents are almost always published as "sites" which are identified by a "name" (`string`). A site's name and its query (`string`, empty if absent) combine to form that site's complete address (`string`):
+  - `window.route.composeAddress(name: string, query: string): string`
+  - `window.route.parseAddress(address?: string): { name: string; query: string }`
+- A site receives its query (`window.query`), including any subaddress (`window.address`). A tool's display path can include site names assigned by containers. Those labels do not establish a canonical address.
+- Sites can be linked to through one of three built-in root "lenses": View (`v`), Edit (`e`), and History (`h`).
+  - View simply displays the site, Edit opens the site up for editing, and History displays past site versions
+  - `viewAddress = window.route.composeAddress("v", window.route.composeQuery(undefined, siteAddress))`
+  - `editAddress = window.route.composeAddress("e", window.route.composeQuery(new URLSearchParams({ draft: " <!DOCTYPE html>...", redirect_route: "#/v?/mysite" }), siteAddress))`
+  - For an absolute location, the lens address must be prepended with the root symbol `"#/"`. This symbol refers to a top-level "browser" document that typically provides an address bar and selects View/Edit/History based on its provided address.
+  - Navigation on-click: ``<a :href="`#/${viewAddress}`">``
+  - Programmatic navigation: ``window.navigate(`#/${viewAddress}`)``
+  - Get a shareable URL: ``window.urlFor(`#/${viewAddress}`)``
+- A site can be transcluded by reference via its address. The `src` attribute supersedes `srcdoc`; when `src` is set, its embedded query is used and the separate `query` attribute is ignored.
+  - `<sw-transclude :src="siteAddress"></sw-transclude>`
 
 ## Graffiti
 
@@ -398,46 +434,85 @@ To make your document usable and secure under this model:
   - Example value: `{ action: 'Remove post', post: "GRAFFITI_OBJECT_URL" }`
 - Create additional objects to enable other forms of collaboration and moderation.
 
-## Transclusion (most documents do not need this)
+## Tools
 
-Transclusion is including one Social.Wiki document within another.
+A tool is a function a document exposes for other documents to call. **Expose your app’s main functions as tools** so people can use it programmatically or through an agent.
 
-### Transclusion By Source
+### Register a tool
 
-- A Social.Wiki document can be included within another Social.Wiki document by source HTML. Do NOT use a regular iframe. Use:
-  ```html
-  <sw-transclude :srcdoc="htmlString" :query="query"></sw-transclude>
-  ```
-- Attributes:
-  - `srcdoc` supplies the child's HTML; `query` supplies the state available as the child's `window.query`.
-  - `id` identifies the child for permissions; `name` is a human-readable label for permission prompts. `permission-scope="inherit"` shares the parent's permission scope; use it only for trusted children.
-  - `autosize="height"`, `"width"`, `"both"`, or `"inherit"` resizes the selected axes to fit child content; bare `autosize` means both. `"inherit"` passes on the parent's settings in nested transclusions. Used by some lenses (see below)
-    - If autosize detects a resize loop (e.g. from `height: 100vh`), it stops resizing that axis and lets the child scroll instead.
-  - `route` controls how navigation from the embedded document affects the browser URL and whether Back/Forward traverses the tab. Relative links start from the child's assigned location. It does not choose what loads.
-    - Usually, if a transclude is selectively displayed at a given query (e.g. `"?/profile"`), use that query as the child's route: `<sw-transclude ... route="?/profile"></sw-transclude>`
-    - Without `route`, query navigation updates only the embedded document, leaving the browser URL unchanged. Rooted and external navigation are ignored by default.
-    - Use `route=""` when the child occupies the parent’s route, as in a transparent wrapper.
-    - Use a route starting with `"#/"` to give the child an absolute route independent of its parent (see Sites below).
-- `window.emit(type, detail)` sends from the child to its containing transclusion; `transclude.send(type, detail)` sends from parent to child. Cross-document event names must start with `"sw-"`. Listen on the receiving transclusion or `window` with `addEventListener` and read `event.detail`; call `event.preventDefault()` immediately to mark it handled. Unhandled events do not cross further document boundaries unless forwarded, for example:
-  - `transclude.onUnhandledEvent = ({ type, detail }) => window.emit(type, detail)`
-  - `window.onUnhandledEvent = ({ type, detail }) => transclude.send(type, detail)`
+```js
+const plantFlowerTool = await window.tools.register({
+  name: "plantFlower",
+  description: "Plant a flower everyone in the garden can see. Return its ID.",
+  inputSchema: {
+    type: "object",
+    properties: { species: { type: "string" }, color: { type: "string" } },
+    required: ["species", "color"],
+  },
+  outputSchema: { type: "string" },
+  execute: ({ species, color }) => plantFlower(species, color)
+})
 
-### Sites and Transclusion by Reference
+// Later, to remove the tool, call plantFlowerTool.unregister()
+```
 
-- Social.Wiki documents are almost always published as "sites" which are identified by a "name" (`string`). A site's name and its query (`string`, empty if absent) combine to form that site's complete address (`string`):
-  - `window.route.composeAddress(name: string, query: string): string`
-  - `window.route.parseAddress(address?: string): { name: string; query: string }`
-- A site does NOT know its own name or full address, only its query (`window.query`). `window.address` is a subaddress that is part of the document's query.
-- Sites can be linked to through one of three built-in root "lenses": View (`v`), Edit (`e`), and History (`h`).
-  - View simply displays the site, Edit opens the site up for editing, and History displays past site versions
-  - `viewAddress = window.route.composeAddress("v", window.route.composeQuery(undefined, siteAddress))`
-  - `editAddress = window.route.composeAddress("e", window.route.composeQuery(new URLSearchParams({ draft: " <!DOCTYPE html>...", redirect_route: "#/v?/mysite" }), siteAddress))`
-  - For an absolute location, the lens address must be prepended with the root symbol `"#/"`. This symbol refers to a top-level "browser" document that typically provides an address bar and selects View/Edit/History based on its provided address.
-  - Navigation on-click: ``<a :href="`#/${viewAddress}`">``
-  - Programmatic navigation: ``window.navigate(`#/${viewAddress}`)``
-  - Get a shareable URL: ``window.urlFor(`#/${viewAddress}`)``
-- A site can be transcluded by reference via its address. The `src` attribute supersedes `srcdoc`; when `src` is set, its embedded query is used and the separate `query` attribute is ignored.
-  - `<sw-transclude :src="siteAddress"></sw-transclude>`
+Omit `inputSchema` for a tool with no arguments. The kernel checks inputs and results against their schemas. Return a JSON value directly. An optional `about` tool can explain what your document does and how to use it.
+
+### Discover, share, and call
+
+A small app can expose tools without calling any. `tools.watch` finds your own tools, those of descendants and those your parent provides. Its JSON Schema matches the whole tool description. Use `{}` for all visible tools. Read fields directly as `tool.name`, `tool.description`, `tool.inputSchema`, `tool.outputSchema` and `tool.source`.
+
+```js
+const schema = { properties: { name: { const: "plantFlower" } } }
+const stop = tools.watch(schema, tool => {
+  const button = addButton("Plant a sunflower", async () => {
+    const plantId = await tools.call(tool, { species: "sunflower", color: "yellow" })
+  })
+  return () => button.remove()
+})
+```
+
+`watch` calls you once for each current and future match. The optional cleanup runs when that tool disappears. `stop()` ends the watch and runs all remaining cleanups. Saved handles stay usable while the tool is available.
+
+Use `child.provideTool(tool)` on a mounted `<sw-transclude>` to share a tool. Return its revoker from a watch to stop sharing on cleanup.
+
+```js
+const stopSharing = tools.watch(schema, (tool, { via }) => {
+  if (via !== assistant) return assistant.provideTool(tool)
+})
+```
+
+- Multiple tools can have the same name, even within a document. `tools.call(tool, input)` selects that exact handle. `tools.call("plantFlower", input)` searches only tools provided by your parent and requires exactly one match.
+- `child.provideTool(tool, { fallback: true })` offers a default for that child. A regular provision of the same name withdraws all matching fallbacks, including saved and forwarded handles. They return with fresh handles when the last override ends. Forwarding is regular unless you specify `fallback: true` again.
+- The second argument to the watch callback and `execute(input, { caller, via, direct })` includes the immediate connection `via` (`window`, `parent` or a child transclusion). `direct` means that connection is the registrar or caller itself.
+- `tool.source` identifies the original registrar and `caller` the original invoker. Both expose a Guard ID (`.id`) and an array of human-readable names (`.path`). Several documents can share a Guard ID.
+- Discovery and calls to your own or descendant tools need no tool prompt. Provided tools ask once per call by default. `child.provideTool(tool, { requirePermission: false })` waives only that handoff. Other handoffs and Graffiti checks still apply. A new source on the same element with the same permission identity receives the same tools.
+
+### Receiving updates
+
+A callback is just a tool supplied by the receiver. For example, a lens can publish its current output whenever it changes. In Vue, let the watch cleanup stop the reactive effect.
+
+```js
+tools.watch({}, (receiver, { via }) => {
+  if (via !== parent || receiver.name !== "receiveOutput") return
+  return watchEffect(() => {
+    const snapshot = output.value
+    tools.call(receiver, snapshot).catch(showError)
+  })
+})
+```
+
+The parent chooses which child gets this callback. A newly connected receiver immediately gets the current value. For occasional reads, offer a getter such as `getSource` that returns the same snapshot.
+
+### What you can discover
+
+| Where to look | Examples |
+| --- | --- |
+| Parent | `navigate` and `resolveDocument`. Routed children also receive `traverseHistory`. Ordinary links, History and transclusions use these automatically. |
+| Child | `getMetadata` reads its title and icon. `setQuery` receives state from its container. Normally set the transclusion's `query` or `src` instead. |
+| Active lens | `getSource` reads the displayed source. The browser can provide `receiveOutput` for updates and `receiveMetadata` to follow the title and icon. |
+
+To change a default for one child, provide your own tool of that name on that element. Revoking the last override restores the default. A denial or error ends the call.
 
 ### Custom lenses (uncommon, advanced)
 
@@ -449,31 +524,8 @@ Transclusion is including one Social.Wiki document within another.
   - `value: { action: "Publish site", "site name": siteName, changes: string, document: mediaUrl, time: number, "previous versions"?: string[], "confirm with guard": true }`
   - `allowed` is omitted (public).
 - A custom View lens selects which versions and publishers to trust. It transcludes the selected HTML with the site's query, `route=""`, and `autosize="inherit"`.
-- Every lens reports `window.emit("sw-lens-output", { status, srcdoc })`, where `status` is `"loading"`, `"ok"`, `"not-found"`, or `"error"`. On `"ok"`, `srcdoc` is the source HTML displayed or edited. For asynchronous resolution, emit `"loading"` first and ignore stale results. If forwarding child events, consume their `sw-lens-output` rather than reporting it as the lens's own.
-
-#### Custom navigation
-
-- Links and `window.navigate()` in an embedded document send navigation requests to its parent. By default, the requesting element's `route` attribute controls how they are handled.
-- `window.handleNavigation((to, childEl) => { ... })` replaces that default for this document's children. `to` is the requested destination; `childEl` is the requesting `<sw-transclude>` element.
-- In the handler, call `childEl.navigate(to)` to apply a local query starting with `"?"` (updating its `src` or `query`), or `window.navigate(to)` to forward navigation to the parent.
-- Example (local query navigation, other destinations forwarded):
-  ```js
-  window.handleNavigation((to, childEl) => {
-    if (to.startsWith("?")) childEl.navigate(to);
-    else window.navigate(to);
-  });
-  ```
-
-### Custom browser (uncommon, advanced)
-
-- A browser selects and transcludes a lens from its route. See the [existing browser lens](https://social.wiki/browser/index.html) for a complete example.
-- Set `data-document-route="#/"` on the `init.js` script so `#/...` links resolve within the browser.
-
-#### Custom resolution
-
-- Normally, `<sw-transclude src="...">` resolves through the default View lens but a document may use `window.handleDocumentResolution((src, signal) => ...)` to choose another resolver for `src` transclusions in itself and its descendants. Typically only browsers need to use this.
-  - The resolver returns `{ srcdoc: string, query: string }` or a Promise and should honor `signal` during asynchronous work.
-  - Example: `src="Garden?/flowers"` resolves to `{ srcdoc: chosenViewLensHtml, query: "?/Garden?/flowers" }`. The lens displays Garden at `?/flowers`.
+- Lens output is `{ status, srcdoc? }`. Use `loading`, `ok`, `not-found` or `error`. Include the displayed or edited HTML on `ok`. Ignore stale asynchronous results.
+- A browser can choose a different View lens for a subtree by providing `resolveDocument` to its active lens. It takes `{ src }` and returns `{ srcdoc, query }`. The result describes what that lens can embed. Use `data-document-route="#/"` on the browser's kernel script to keep rooted links inside it.
 
 ## Best Practices
 

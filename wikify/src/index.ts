@@ -1,4 +1,4 @@
-import { computed, createApp, onScopeDispose, ref, watch } from "vue";
+import { computed, createApp, onScopeDispose, ref, watch, useTemplateRef } from "vue";
 import {
   GraffitiPlugin,
   useGraffiti,
@@ -10,7 +10,7 @@ import template from "./template.html";
 import css from "./style.css";
 import {
   applyDocumentMetadata,
-  isDocumentMetadata,
+  followMetadata,
 } from "../../kernel/src/bridges/document-metadata/shared";
 import {
   followsOwnVersion, isSiteVersion, newestFirst,
@@ -20,13 +20,6 @@ import {
 declare global {
   interface Window {
     Graffiti: new () => Graffiti;
-    query: string;
-    route: {
-      composeAddress(name: string, query: string): string;
-      composeQuery(params?: URLSearchParams, address?: string): string;
-      parseQuery(query: string): { params?: URLSearchParams; address?: string };
-    };
-    urlFor(to: string): string;
     showPermissions(): Promise<void>;
   }
 }
@@ -262,11 +255,10 @@ export function wikify(options: WikifyOptions): void {
       }
     }
 
-    function onChildMetadata(event: CustomEvent<unknown>) {
-      if (!isDocumentMetadata(event.detail)) return;
-      event.preventDefault();
-      applyDocumentMetadata(event.detail, title);
-    }
+    const content = useTemplateRef<HTMLElementTagNameMap["sw-transclude"]>("content");
+    watch(content, (child, _, cleanup) => {
+      if (child) cleanup(followMetadata(window.tools, child, () => title));
+    }, { flush: "post" });
 
     return {
       title, siteName, editingGuidelines, session, isAdmin, isFirstPoll, discoveryError,
@@ -276,7 +268,7 @@ export function wikify(options: WikifyOptions): void {
       siteQuery, headerVisible,
       editUrl, editError, editButton, editDialog, openEditDialog,
       restoreFocus, closeEditDialogOnBackdrop, accountMenu, accountBusy,
-      accountError, openPermissions, changeAccount, onChildMetadata,
+      accountError, openPermissions, changeAccount,
     };
   }
 

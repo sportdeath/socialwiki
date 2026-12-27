@@ -1,7 +1,3 @@
-export const NAVIGATE_EVENT = "sw-navigate";
-export const NAVIGATION_READY_EVENT = "sw-navigation-ready";
-export const QUERY_EVENT = "sw-query";
-
 /**
  * Query state is observable through ordinary Window events:
  *
@@ -25,23 +21,13 @@ declare global {
     route: typeof import("../../route");
 
     /**
-     * Requests navigation from the containing document. `to` is emitted
-     * unchanged so each ancestor may interpret, rewrite, or forward it. If no
-     * handler does, the containing transclusion applies its `route` default.
+     * Request navigation through the tool supplied by the containing
+     * document. The default applies this transclusion's current route.
      */
     navigate: (to: string) => void;
 
     /** Return the absolute HTTP(S) URL for a route or absolute HTTP(S) link. */
     urlFor: (to: string) => string;
-
-    /**
-     * Replaces the default handling of navigation from this document's
-     * transclusions. The handler receives the requesting transclusion, whose
-     * `navigate()` method applies relative navigation locally; it may instead
-     * forward a request upward with `window.navigate()`. Pass `undefined` to
-     * restore default route handling.
-     */
-    handleNavigation: typeof handleNavigation;
 
     /**
      * The complete query derived from `params` and `address`. For example,
@@ -88,26 +74,4 @@ declare global {
 export interface NavigableTransclude extends HTMLElement {
   /** Apply a relative navigation within this transcluded document. */
   navigate(to: string): void;
-}
-
-type NavigationHandler = (
-  to: string,
-  transclude: NavigableTransclude,
-) => void;
-let navigationHandler: NavigationHandler | undefined;
-
-export function handleNavigation(
-  onNavigate?: NavigationHandler,
-): void {
-  navigationHandler = onNavigate;
-}
-
-/** Use this document's handler, or the requesting transclusion's fallback. */
-export function dispatchNavigation(
-  to: string,
-  transclude: NavigableTransclude,
-  fallback: () => void,
-) {
-  if (navigationHandler) navigationHandler(to, transclude);
-  else fallback();
 }

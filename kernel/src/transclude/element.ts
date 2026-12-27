@@ -1,5 +1,4 @@
 import type { ParentBridgeEndpointInstaller } from "../bridges/parent";
-import { assertBridgedEventName } from "../bridges/events/shared";
 import type { NavigableTransclude } from "../bridges/navigation/shared";
 import type {
   DocumentResolver,
@@ -13,17 +12,13 @@ import {
 } from "../route";
 import { ErrorPage, LoadingPage } from "../status-pages";
 import { TranscludeFrame } from "./frame";
+import type { ProvideToolOptions, Tool } from "../bridges/tools/shared";
 
 export interface TranscludeElement extends NavigableTransclude {
-  /**
-   * Receives child events after DOM dispatch, unless a bridge intercepted them
-   * or a listener called preventDefault(). Listening alone does not consume an
-   * event. Forwarding is opt-in: payloads remain untrusted when forwarded.
-   */
-  onUnhandledEvent?: (event: CustomEvent<unknown>) => void;
   /** Apply a relative navigation by reflecting it into `src` or `query`. */
   navigate(to: string): void;
-  send(eventName: string, payload?: unknown): void;
+  /** Share a tool with this element. Each call returns its own revoker. */
+  provideTool(tool: Tool, options?: ProvideToolOptions): () => void;
 }
 
 declare global {
@@ -59,7 +54,6 @@ export function defineTranscludeElement(
    *   new source segment.
    */
   class SocialWikiTransclude extends HTMLElement implements TranscludeElement {
-    onUnhandledEvent?: TranscludeElement["onUnhandledEvent"];
 
     // Only attributes which require an immediate reaction are observed.
     static get observedAttributes() {
@@ -81,8 +75,6 @@ export function defineTranscludeElement(
       this.#frame = new TranscludeFrame(
         this,
         installParentBridgeEndpoints,
-        // Route events from the iframe back to this element
-        (event) => this.#receiveFrameEvent(event),
         runtimeSource,
       );
     }
@@ -93,13 +85,15 @@ export function defineTranscludeElement(
     }
 
     disconnectedCallback() {
+      installParentBridgeEndpoints.tools?.reset?.(this);
       this.#renderVersion++;
       this.#resolutionRequest?.abort();
       this.#resolutionRequest = null;
       this.#frame.disconnect();
     }
 
-    attributeChangedCallback(name: string) {
+    attributeChangedCallback(name: string, previous: string | null, next: string | null) {
+      if (previous === next && (name === "id" || name === "permission-scope")) return;
       if (name === "route") {
         this.#syncRoute();
         return;
@@ -109,6 +103,7 @@ export function defineTranscludeElement(
       if (!this.isConnected) return;
 
       if (name === "id" || name === "permission-scope") {
+        installParentBridgeEndpoints.tools?.reset?.(this);
         // A changed permission identity must not retain the old frame's
         // cached login sessions, even when its document HTML is unchanged.
         this.#frame.showLoading();
@@ -136,9 +131,10 @@ export function defineTranscludeElement(
       }
     }
 
-    send(eventName: string, payload?: unknown) {
-      assertBridgedEventName(eventName);
-      this.#frame.send(eventName, payload);
+    provideTool(tool: Tool, options?: ProvideToolOptions) {
+      const provide = installParentBridgeEndpoints.tools?.provide;
+      if (!provide) throw new DOMException("No tools in this host.", "InvalidStateError");
+      return provide(this, tool, options);
     }
 
     navigate(to: string) {
@@ -194,6 +190,7 @@ export function defineTranscludeElement(
       // the same srcdoc, TranscludeFrame can reuse the lens with its new query.
       this.#resolvedDocument = null;
       const request = new AbortController();
+      installParentBridgeEndpoints.tools?.resolving?.(this, true);
       this.#resolutionRequest = request;
       try {
         const resolvedDocument = await resolve(src, request.signal);
@@ -217,12 +214,7 @@ export function defineTranscludeElement(
     #display(resolvedDocument: ResolvedDocument) {
       this.#resolvedDocument = resolvedDocument;
       this.#frame.render(resolvedDocument);
-    }
-
-    #receiveFrameEvent(event: CustomEvent<unknown>) {
-      this.dispatchEvent(event);
-
-      if (!event.defaultPrevented) this.onUnhandledEvent?.(event);
+      installParentBridgeEndpoints.tools?.resolving?.(this, false);
     }
   }
 

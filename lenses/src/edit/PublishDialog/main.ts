@@ -1,3 +1,4 @@
+import { useDisplayedSource } from "../../utils/lens-output";
 import { ref, computed, defineComponent, nextTick, onMounted, watch, useTemplateRef } from "vue";
 import { useGraffitiDiscover } from "@graffiti-garden/wrapper-vue";
 import {
@@ -85,15 +86,9 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         target.setSelectionRange(0, target.value.length);
     }
 
-    function onPreviewOutput(event: CustomEvent<unknown>) {
-        event.preventDefault();
-        if ((event.currentTarget as HTMLElement).getAttribute("src") !== previewSiteName.value) return;
-        if (typeof event.detail !== "object" || event.detail === null) return;
-        const status = (event.detail as { status?: unknown }).status;
-        if (status === "loading" || status === "ok" || status === "not-found" || status === "error") {
-            previewStatus.value = status;
-        }
-    }
+    useDisplayedSource("previewLens", ({ status }, child) => {
+        if (child.getAttribute("src") === previewSiteName.value) previewStatus.value = status;
+    });
 
     function publish() {
         if (props.publishing) return;
@@ -127,7 +122,6 @@ function setupPublishDialog(props: Props, { emit }: { emit: Emit }) {
         discoveryError,
         cancelPublishDialog,
         selectAllPublishSiteName,
-        onPreviewOutput,
         submitPublishDialog,
     };
 }

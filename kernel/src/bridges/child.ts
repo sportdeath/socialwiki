@@ -10,18 +10,23 @@ import { installResolutionChild } from "./resolution/child";
 import { installPeripheralsChild } from "./peripherals/child";
 import { consumeFrameData } from "./bootstrap";
 import { installGuardIdentity } from "./graffiti/identity";
+import { callParent, installQueryReceiver, notify } from "./tools/environment";
+import { installToolsChild } from "./tools/child";
 
 /** Install the child half of every capability provided over an iframe boundary. */
 export function installChildBridgeEndpoints() : BridgedServices {
   const guardPath = installGuardIdentity(consumeFrameData("guardPath"));
   const events = installEventsChild();
   const embeds = installEmbedsChild(events, guardPath[0]);
-  installDocumentMetadataChild(events);
+  const tools = installToolsChild(events);
+  installDocumentMetadataChild(tools.api);
   const createGraffiti = installGraffitiChild();
-  const resolve = installResolutionChild(events);
-  const documentRoute = installNavigationChild(events);
-  installHistoryChild(events, documentRoute);
+  const resolve = installResolutionChild(tools.api);
+  const { documentRoute, setQuery } = installNavigationChild(to =>
+    notify(callParent(tools.api, "navigate", { to })));
+  installQueryReceiver(tools.api, setQuery);
+  installHistoryChild(delta => notify(tools.api.call("traverseHistory", { delta })), documentRoute);
   const autosize = installAutosizeChild(events);
   const peripherals = installPeripheralsChild();
-  return { guardPath, createGraffiti, resolve, documentRoute, peripherals, autosize, embeds };
+  return { guardPath, createGraffiti, resolve, documentRoute, peripherals, autosize, embeds, tools };
 }

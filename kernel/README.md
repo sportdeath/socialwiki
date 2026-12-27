@@ -34,15 +34,11 @@ Social.Wiki documents receive:
 
 - `<sw-transclude>`, a web component for including sub-documents. See [Transclude](src/transclude/README.md) for details.
 - `window.Graffiti` for posting and discovering social data. See the [Graffiti API](https://api.graffiti.garden/classes/Graffiti.html) for usage.
-- `window.emit(eventName, payload)` for sending events to the parent document.
-- `window.addEventListener(eventName, listener)` for listening for events sent from the parent document.
-- `window.onUnhandledEvent` for listening for events from the parent document after other listeners have declined them.
+- `window.tools` for [registering, discovering and invoking tools](src/bridges/tools/README.md). Use `transclude.provideTool(tool)` to share a tool with a child document.
 - `window.navigate(to)` for requesting navigation to a new route. 
 - `window.urlFor(to)` for turning a route or absolute HTTP(S) link into a shareable HTTP(S) URL.
-- `window.handleNavigation(onNavigate)` for intercepting navigation requests from child documents. Its callback receives `(to, transclude)`, and `transclude.navigate(to)` applies relative navigation locally.
 - `window.query`, `window.params`, and `window.address` for reading and changing the current route.
 - `window.route.parseAddress`, `window.route.parseQuery`, `window.route.composeAddress`, and `window.route.composeQuery` for parsing and composing routes.
-- `window.handleDocumentResolution(documentResolver)` for intercepting document resolution requests.
 
 For routes within the same page, changes to an address at any nesting level add
 a browser history entry. Changes only to parameters replace the current entry,
@@ -53,7 +49,7 @@ including changes requested through links or `window.navigate()`.
 Transcluded documents have opaque origins. They cannot depend on the embedding
 page's `window.location`, any origin storage (local storage, cookies, indexDB),
 or direct access to ancestor windows. They use the kernel APIs above for navigation,
-resolution, events, and Graffiti.
+resolution, tools and Graffiti.
 
 Scripts, styles, images, ordinary web links, and other resources must use
 absolute URLs. Query-relative `?/...` links and root `#/...` or `#?...` links are reserved

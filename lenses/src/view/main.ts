@@ -1,10 +1,11 @@
-import { computed, createApp, onMounted, onScopeDispose, ref, watch } from "vue";
+import { computed, createApp, onScopeDispose, ref, watch } from "vue";
 import {
   GraffitiPlugin,
   useGraffiti,
   useGraffitiDiscover,
 } from "@graffiti-garden/wrapper-vue";
 import type { TranscludeElement } from "../../../kernel/src/transclude/element";
+import { useLensOutput } from "../utils/lens-output";
 import { lensesUrl } from "../utils/locator";
 import {
   siteStateSchema,
@@ -18,7 +19,7 @@ import { useTrustContext } from "../utils/use-trust-context";
 import { siteChannels } from "../utils/site-channel";
 import {
   applyDocumentMetadata,
-  isDocumentMetadata,
+  followMetadata,
 } from "../../../kernel/src/bridges/document-metadata/shared";
 import {
   ErrorPage,
@@ -31,12 +32,8 @@ const { parseAddress } = window.route;
 
 const initUrl = new URL("init.js", lensesUrl).href;
 
-// Update the containing document with this lens's status and HTML.
-function emitLensOutput(status: string, srcdoc?: string) {
-  window.emit("sw-lens-output", { status, srcdoc });
-}
-
 function setup() {
+  const publish = useLensOutput();
   const graffiti = useGraffiti();
   const { sessionReady, trustedEditors, trustError } = useTrustContext();
   const transclude = ref<TranscludeElement | null>(null);
@@ -58,30 +55,18 @@ function setup() {
     displayed.value = { html, id };
   }
 
-  function onChildMetadata(event: CustomEvent<unknown>) {
-    if (!isDocumentMetadata(event.detail)) return;
-    event.preventDefault();
-    applyDocumentMetadata(event.detail, siteName.value || "Social.Wiki");
-  }
-
-  onMounted(() => {
-    const child = transclude.value;
-    if (!child) throw new Error("Missing transclusion");
-    // Continue unhandled events across View in both directions. Bridge
-    // handlers and listeners can preventDefault() to stop either path.
-    child.onUnhandledEvent = (event) => {
-      window.emit(event.type, event.detail);
-    };
-    window.onUnhandledEvent = (event) => {
-      child.send(event.type, event.detail);
-    };
-    // Only View reports which document it resolved. Consume nested lens
-    // output so the generic event pass-through does not forward it.
-    child.addEventListener("sw-lens-output", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
+  // The lens owns output, metadata and routing. Pass other supplied tools
+  // through to the displayed document, preserving upstream requirements.
+  const local = new Set(["receiveMetadata", "receiveOutput", "navigate", "resolveDocument", "traverseHistory"]);
+  watch([transclude, () => displayed.value.id], ([child], _, cleanup) => {
+    if (!child) return;
+    const stopMetadata = followMetadata(window.tools, child, () => displayedSiteName.value || "Social.Wiki");
+    const stopTools = window.tools.watch({}, (tool, { via }) => {
+      if (via !== parent || local.has(tool.name)) return;
+      return child.provideTool(tool, { requirePermission: false });
     });
-  });
+    cleanup(() => { stopTools(); stopMetadata(); });
+  }, { flush: "post" });
 
   let renderedAddress = "";
   let currentContentKey = "";
@@ -98,7 +83,7 @@ function setup() {
         renderedAddress = "";
         displayedSiteName.value = undefined;
         siteQuery.value = "";
-        emitLensOutput("not-found");
+        publish("not-found");
         showDocument(NoSiteSelected, "no-site");
       }
       return;
@@ -130,13 +115,13 @@ function setup() {
         const error = (isFirstPoll.value ? siteError.value : null) ??
           (!editors ? trustError.value : null);
         if (error) {
-          emitLensOutput("error");
+          publish("error");
           showDocument(
             ErrorPage(`Could not check site data: ${error.message}. Retrying…`),
             "discovery-error",
           );
         } else {
-          emitLensOutput("loading");
+          publish("loading");
           showDocument(LoadingPage, "loading");
         }
       }
@@ -159,7 +144,7 @@ function setup() {
     // A newer route may finish first; ignore this render's later results.
     const renderVersion = ++activeRenderVersion;
     if (changingSite) {
-      emitLensOutput("loading");
+      publish("loading");
       showDocument(LoadingPage, "loading");
     }
 
@@ -186,7 +171,7 @@ function setup() {
           isProtected,
         );
         if (!selectedVersion) {
-          emitLensOutput("not-found");
+          publish("not-found");
           showDocument(SiteNotFound(address, initUrl), "not-found");
           return;
         }
@@ -210,12 +195,12 @@ function setup() {
         byte.toString(16).padStart(2, "0"),
       ).join("");
 
-      emitLensOutput("ok", html);
+      publish("ok", html);
       showDocument(html, id);
       siteQuery.value = parseAddress(renderedAddress).query;
     } catch (error) {
       if (renderVersion !== activeRenderVersion) return;
-      emitLensOutput("error");
+      publish("error");
       showDocument(
         ErrorPage(error instanceof Error ? error.message : String(error)),
         "error",
@@ -249,7 +234,7 @@ function setup() {
     { immediate: true, flush: "post" },
   );
 
-  return { transclude, displayedSiteName, siteQuery, displayed, onChildMetadata };
+  return { transclude, displayedSiteName, siteQuery, displayed };
 }
 
 createApp({ template: "#app-template", setup })

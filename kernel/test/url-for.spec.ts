@@ -1,18 +1,14 @@
 import { expect, it } from "vitest";
 import { installNavigationChild } from "../src/bridges/navigation/child";
-import { QUERY_EVENT } from "../src/bridges/navigation/shared";
-import { createEventBridge } from "./events";
-
 it("returns the same public URLs that route links expose", () => {
-  const events = createEventBridge();
-  installNavigationChild(events.child);
+  const { setQuery } = installNavigationChild(() => {});
 
   expect(() => window.urlFor("?/next")).toThrow("document context");
   expect(window.urlFor("https://example.com/invite")).toBe(
     "https://example.com/invite",
   );
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?/current",
     documentRoute: {
       rootUrl: "https://social.wiki/",
@@ -41,10 +37,9 @@ it("returns the same public URLs that route links expose", () => {
 });
 
 it("uses the current public route after it changes", () => {
-  const events = createEventBridge();
-  installNavigationChild(events.child);
+  const { setQuery } = installNavigationChild(() => {});
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?/current",
     documentRoute: {
       rootUrl: "https://social.wiki/",
@@ -56,7 +51,7 @@ it("uses the current public route after it changes", () => {
     "https://cscwmeta.org/#/program/42",
   );
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?/current",
     documentRoute: {
       rootUrl: "https://social.wiki/",

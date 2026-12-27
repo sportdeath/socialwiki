@@ -38,7 +38,7 @@ it("uses srcdoc in Chromium previews and preserves WebKit's top-level blob frame
   userAgent.mockReturnValue("Mozilla/5.0 AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36");
   const chromiumHost = document.createElement("div") as unknown as NavigableTransclude;
   const chromiumShadow = vi.spyOn(chromiumHost, "attachShadow");
-  const chromiumFrame = new TranscludeFrame(chromiumHost, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const chromiumFrame = new TranscludeFrame(chromiumHost, install, Promise.resolve("window.kernel = true;"));
   chromiumFrame.render({ srcdoc: "Chromium", query: "" });
   expect((chromiumShadow.mock.results[0].value as ShadowRoot).querySelectorAll("iframe")[1].srcdoc).toBe("Chromium");
   expect(createObjectURL).not.toHaveBeenCalled();
@@ -47,7 +47,7 @@ it("uses srcdoc in Chromium previews and preserves WebKit's top-level blob frame
   userAgent.mockReturnValue("Mozilla/5.0 AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15");
   const webkitHost = document.createElement("div") as unknown as NavigableTransclude;
   const webkitShadow = vi.spyOn(webkitHost, "attachShadow");
-  const webkitFrame = new TranscludeFrame(webkitHost, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const webkitFrame = new TranscludeFrame(webkitHost, install, Promise.resolve("window.kernel = true;"));
   webkitFrame.render({ srcdoc: "WebKit", query: "" });
   expect((webkitShadow.mock.results[0].value as ShadowRoot).querySelectorAll("iframe")[1].src).toBe("blob:http://localhost:8000/frame");
   expect(createObjectURL).toHaveBeenCalledOnce();
@@ -64,7 +64,7 @@ it("waits for bridge metadata before mounting and discards a superseded preparat
       completions.push(() => { iframe.name = "prepared"; resolve(); });
     })),
   });
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   frame.render({ srcdoc: "First", query: "" });
   frame.render({ srcdoc: "Second", query: "" });
   expect(install).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ it("still mounts immediately when bridge preparation is synchronous", () => {
       iframe.name = "prepared";
     },
   });
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   frame.render({ srcdoc: "Synchronous", query: "" });
   expect(install).toHaveBeenCalledOnce();
   expect(install.mock.calls[0][1].name).toBe("prepared");
@@ -101,7 +101,7 @@ it("shows preparation failures and recovers on the next render", async () => {
     .mockImplementationOnce(() => { throw new Error("Synchronous failure"); })
     .mockReturnValueOnce(undefined);
   const install = Object.assign(vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} })), { prepareFrame });
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   const shadow = attach.mock.results[0].value as ShadowRoot;
   const loading = shadow.querySelector("iframe")!;
   frame.render({ srcdoc: "First", query: "" }); await Promise.resolve();
@@ -121,7 +121,7 @@ it("uses the containing document's runtime for embedded documents", async () => 
   const host = document.createElement("div") as unknown as NavigableTransclude;
   const attach = vi.spyOn(host, "attachShadow");
   const install = vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} }));
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   const html = '<script src="https://social.wiki/init.js"></script>';
   frame.render({ srcdoc: html, query: "" });
   await Promise.resolve();
@@ -145,7 +145,7 @@ it("shares source after bridge preparation and reuses the original document for 
       runtimeDocument!.body.setAttribute("data-prepared", "");
     },
   });
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   const srcdoc = '<script src="https://social.wiki/init.js"></script><p>Unchanged</p>';
   frame.render({ srcdoc, query: "" });
   await Promise.resolve();
@@ -168,7 +168,7 @@ it("discards source delivery after a newer render or disconnect", async () => {
   const source = new Promise<string>(resolve => { finish = resolve; });
   const host = document.createElement("div") as unknown as NavigableTransclude;
   const install = vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} }));
-  const frame = new TranscludeFrame(host, install, () => {}, source);
+  const frame = new TranscludeFrame(host, install, source);
   const srcdoc = '<script src="https://social.wiki/init.js"></script>';
   frame.render({ srcdoc, query: "" });
   frame.render({ srcdoc: "Newer document", query: "" });
@@ -185,7 +185,7 @@ it("shows an error when required runtime source fails to load", async () => {
   const host = document.createElement("div") as unknown as NavigableTransclude;
   const attach = vi.spyOn(host, "attachShadow");
   const install = vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} }));
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.reject(new Error("Kernel fetch failed")));
+  const frame = new TranscludeFrame(host, install, Promise.reject(new Error("Kernel fetch failed")));
   frame.render({ srcdoc: '<script src="https://social.wiki/init.js"></script>', query: "" });
   await Promise.resolve();
   const iframes = (attach.mock.results[0].value as ShadowRoot).querySelectorAll("iframe");
@@ -199,7 +199,7 @@ it("selects the kernel script directly while preserving document content and scr
   vi.stubGlobal("origin", "null");
   const host = document.createElement("div") as unknown as NavigableTransclude;
   const install = vi.fn(() => ({ destroy() {}, send() {}, setRoute() {}, setQuery() {} }));
-  const frame = new TranscludeFrame(host, install, () => {}, Promise.resolve("window.kernel = true;"));
+  const frame = new TranscludeFrame(host, install, Promise.resolve("window.kernel = true;"));
   const srcdoc = `<!doctype html><html lang="en"><head>
     <!-- <script src="https://social.wiki/init.js"></script> -->
     <script>window.before = true;</script>

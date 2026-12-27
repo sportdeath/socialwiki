@@ -1,5 +1,6 @@
 import theme from "../../../../theme.css";
 import style from "./ui.css";
+import type { AskTool } from "../tools/shared";
 import type { AskPermission, DataPermissionEntry, PermissionAnswer, PermissionEntry, PermissionScope } from "./permissions";
 
 /** A fixed host-owned surface. Only textContent receives document-supplied labels. */
@@ -15,6 +16,16 @@ export function createPermissionUI(
       <h2>Permissions</h2>
       <section id="request" hidden>
         <p id="source"></p>
+        <div id="tool" hidden>
+          <p>Provided by <bdi id="provider-name"></bdi></p>
+          <small id="description"></small>
+          <details>
+            <summary>Request details</summary>
+            <small>Requested by</small><p id="caller-path"></p>
+            <small>Provided by</small><p id="provider"></p>
+            <small>Arguments</small><pre id="arguments"></pre>
+          </details>
+        </div>
         <label><input type="checkbox"> Remember this decision</label>
         <div class="actions"><button id="deny" autofocus>Deny</button><button id="allow" class="allow">Allow</button></div>
       </section>
@@ -96,26 +107,51 @@ export function createPermissionUI(
       return row;
     }));
   }
-  const ask: AskPermission = (source, permissions, signal) => {
+  function openRequest(signal: AbortSignal, tool: boolean): Promise<PermissionAnswer> {
     if (signal.aborted) return Promise.resolve({ allow: false, remember: false });
     mount();
     panel.classList.remove("manager");
     request.hidden = false;
     manager.hidden = true;
-    const names = new Intl.ListFormat("en", { type: "conjunction" }).format(permissions.map(({ label }) => label));
-    const action = permissions.length === 1 ? permissions[0].action : undefined;
-    find("h2").textContent = `Allow this site to ${action ?? `access your ${names}`}?`;
-    find("#source").textContent = label({ source });
+    find("#tool").hidden = !tool;
+    find("#allow").textContent = tool ? "Allow once" : "Allow";
     remember.checked = false;
-    remember.closest("label")!.hidden = permissions.some(permission => permission.singleUse);
     return new Promise((resolve) => {
       pending = { resolve, signal };
       signal.addEventListener("abort", dismiss, { once: true });
       if (!panel.open) panel.showModal();
     });
+  }
+  const ask: AskPermission = (source, permissions, signal) => {
+    const names = new Intl.ListFormat("en", { type: "conjunction" }).format(permissions.map(({ label }) => label));
+    const action = permissions.length === 1 ? permissions[0].action : undefined;
+    find("h2").textContent = `Allow this site to ${action ?? `access your ${names}`}?`;
+    find("#source").textContent = label({ source });
+    remember.closest("label")!.hidden = permissions.some(permission => permission.singleUse);
+    return openRequest(signal, false);
+  };
+  const askTool: AskTool = async (tool, signal) => {
+    const text = (value: string) => value.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, " ");
+    const path = (parts: string[]) => [location.host, ...parts.map(text)].join(" › ");
+    remember.closest("label")!.hidden = true;
+    const name = document.createElement("bdi");
+    name.id = "tool-name";
+    name.textContent = text(tool.name);
+    find("h2").replaceChildren("Allow one use of ", name, "?");
+    find("#source").textContent = "Requested by " + text(tool.caller.at(-1) || "Unnamed");
+    find("#provider-name").textContent = text(tool.provider.at(-1) || "Unnamed");
+    find<HTMLDetailsElement>("#tool details").open = false;
+    find("#caller-path").textContent = path(tool.caller);
+    find("#provider").textContent = path(tool.provider);
+    find("#description").textContent = text(tool.description);
+    find("#arguments").textContent = JSON.stringify(tool.input, null, 2);
+    const answer = await openRequest(signal, true);
+    find("#arguments").textContent = "";
+    return answer.allow;
   };
   return {
     ask,
+    askTool,
     showManager() {
       if (pending) { panel.focus(); return; }
       mount();

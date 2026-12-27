@@ -43,7 +43,7 @@
                         :key="previewSiteName"
                         :src="previewSiteName"
                         :name="`Current site: ${previewSiteName}`"
-                        @sw-lens-output="onPreviewOutput"
+                        ref="previewLens"
                     ></sw-transclude>
                 </div>
             </section>

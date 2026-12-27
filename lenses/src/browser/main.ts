@@ -1,3 +1,4 @@
+import { resolverContract } from "../../../kernel/src/bridges/resolution/shared";
 import { GraffitiPlugin } from "@graffiti-garden/wrapper-vue";
 import { createApp } from "vue";
 import AddressBar from "./AddressBar/main";
@@ -14,12 +15,13 @@ import {
     useGraffiti,
     useGraffitiSession,
 } from "@graffiti-garden/wrapper-vue";
+import { useDisplayedSource } from "../utils/lens-output";
 import { useLensSources } from "./lens-resolver";
 import { useBrowserHistory } from "./browser-history";
 import { ErrorPage } from "../utils/status-pages";
 import {
     applyDocumentMetadata,
-    isDocumentMetadata,
+    followMetadata,
 } from "../../../kernel/src/bridges/document-metadata/shared";
 
 function setup() {
@@ -29,12 +31,16 @@ function setup() {
     const session = useGraffitiSession();
 
     // The browser owns lens selection. Its resolver provides the selected View
-    // lens to nested transclusions; Edit and History are loaded directly below.
+    // lens to nested transclusions. All three lenses load directly below.
     const lensSources = useLensSources(graffiti, () => session.value);
     const lensDiscoveryError = lensSources.error;
     const lensDiscoveryLoading = lensSources.isFirstPoll;
     const lensRevision = lensSources.revision;
-    window.handleDocumentResolution(lensSources.resolveDocument);
+    const life = new AbortController();
+    const resolver = window.tools.register({
+        ...resolverContract,
+        execute: ({ src }, { signal }) => lensSources.resolveDocument(src as string, signal),
+    }, { signal: life.signal });
 
     const lens = ref("");
     const lensParams = ref<URLSearchParams | undefined>(undefined);
@@ -79,9 +85,9 @@ function setup() {
         async ([currentLens]) => {
             const load = ++directLensLoad;
             directLensSource.value = undefined;
-            if (session.value === undefined || currentLens === "v") return;
+            if (session.value === undefined) return;
 
-            if (currentLens !== "e" && currentLens !== "h") {
+            if (currentLens !== "v" && currentLens !== "e" && currentLens !== "h") {
                 directLensSource.value = ErrorPage(
                     `Unknown lens: ${currentLens || "(empty)"}`,
                 );
@@ -94,7 +100,7 @@ function setup() {
             } catch (error) {
                 if (load === directLensLoad) {
                     console.error(`Could not load the ${currentLens} lens`, error);
-                    const name = currentLens === "e" ? "Edit" : "History";
+                    const name = currentLens === "v" ? "View" : currentLens === "e" ? "Edit" : "History";
                     directLensSource.value = ErrorPage(
                         `Could not load the ${name} lens: ${error instanceof Error ? error.message : String(error)}`,
                     );
@@ -195,29 +201,25 @@ function setup() {
         });
     }
 
-    // Keep the active lens's document so Edit can start from exactly what View or
-    // History is displaying. Direct lenses use srcdoc for their own source, so
-    // their output must come through the lens-output contract instead.
-    function onLensOutput(event: CustomEvent<unknown>) {
-        if (typeof event.detail !== "object" || event.detail === null) return;
-        const { status, srcdoc: output } = event.detail as Record<string, unknown>;
-        if (
-            typeof status !== "string" ||
-            (output !== undefined && typeof output !== "string")
-        ) {
-            return;
-        }
-        srcdoc.value = output ?? null;
-    }
-
-    function onLensMetadata(event: CustomEvent<unknown>) {
-        if (!isDocumentMetadata(event.detail)) return;
-        event.preventDefault();
-        const siteName = parseAddress(siteAddress.value).name || "Social.Wiki";
-        applyDocumentMetadata(event.detail, siteName);
-    }
+    // Give Edit exactly the source that View or History reports, independent
+    // of the HTML used to run the lens itself.
+    const activeLens = useDisplayedSource("activeLens", ({ status, srcdoc: html }) => {
+        srcdoc.value = status === "ok" ? html ?? null : null;
+    });
+    watch(activeLens, (child, _, cleanup) => {
+        if (!child) return;
+        const stop = followMetadata(window.tools, child,
+            () => parseAddress(siteAddress.value).name || "Social.Wiki");
+        let revoke: (() => void) | undefined;
+        let active = true;
+        void resolver.then(tool => {
+            if (active) revoke = child.provideTool(tool, { requirePermission: false });
+        });
+        cleanup(() => { active = false; revoke?.(); stop(); });
+    }, { flush: "post" });
 
     onBeforeUnmount(() => {
+        life.abort();
         window.removeEventListener("querychange", syncAddress);
     });
 
@@ -319,8 +321,6 @@ function setup() {
         navOpen,
         navigateToInputAddress,
         onBackdropClick,
-        onLensOutput,
-        onLensMetadata,
         openPermissions,
         openSettingsDialog,
         routeForInputAddress,

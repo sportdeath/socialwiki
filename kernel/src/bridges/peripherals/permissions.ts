@@ -1,6 +1,7 @@
 import { validateSource, type SourceSegment } from "../source";
 import type { PermissionRequirement, PeripheralRequest } from "./shared";
 import { createPermissionUI } from "./ui";
+import type { AskTool } from "../tools/shared";
 
 export const PERMISSION_STORAGE_KEY = "socialwiki.peripherals.permissions.v1";
 export type PermissionScope = Pick<PeripheralRequest, "source" | "capability">;
@@ -28,8 +29,9 @@ export function permissionKey(scope: PermissionScope) {
 export function createPeripheralPermissions(options: {
   storage?: Storage | null;
   ask?: AskPermission;
+  askTool?: AskTool;
   dataPermissionUrl?: (source: SourceSegment[]) => string;
-} = {}): PeripheralPermissions {
+} = {}): PeripheralPermissions & { askTool: AskTool } {
   let storage: Storage | undefined;
   try { storage = options.storage === undefined ? window.localStorage : options.storage ?? undefined; } catch { /* Session only. */ }
   let decisions = new Map<string, Decision>();
@@ -121,6 +123,7 @@ export function createPeripheralPermissions(options: {
     options.dataPermissionUrl ? dataEntries : undefined,
   );
   const ask = options.ask ?? ui!.ask;
+  const askTool = options.askTool ?? ui?.askTool;
   load();
   window.addEventListener("storage", (event) => {
     if (event.key !== null && event.key !== PERMISSION_STORAGE_KEY) return;
@@ -138,6 +141,17 @@ export function createPeripheralPermissions(options: {
       return () => { documents.delete(document); ui?.refresh(); };
     },
     show(source) { visibleSource = source; ui?.showManager(); },
+    // Use the same modal queue, but never read or save a device permission
+    // for a tool. Each decision is bound to one live call.
+    askTool(request, signal) {
+      const result = queue.then(async () => {
+        if (!askTool || signal.aborted) return false;
+        const allowed = await askTool(request, signal);
+        return allowed && !signal.aborted;
+      });
+      queue = result.then(() => {}, () => {});
+      return result;
+    },
     authorize(source, permissions, signal, onRevoke) {
       if (signal.aborted) return Promise.resolve(false);
       if (!permissions.length) return Promise.resolve(true);

@@ -10,8 +10,7 @@ import { getSiteVersions } from "./utils/site-versions";
 import { ErrorPage } from "./utils/status-pages";
 import {
   applyDocumentMetadata,
-  DOCUMENT_METADATA_EVENT,
-  isDocumentMetadata,
+  followMetadata,
 } from "../../kernel/src/bridges/document-metadata/shared";
 
 function getBrowserElement() {
@@ -24,12 +23,7 @@ function getBrowserElement() {
 
 export function startBrowserLoader() {
   const browser = getBrowserElement();
-  browser.addEventListener(DOCUMENT_METADATA_EVENT, (event) => {
-    const metadata = (event as CustomEvent<unknown>).detail;
-    if (!isDocumentMetadata(metadata)) return;
-    event.preventDefault();
-    applyDocumentMetadata(metadata, "Social.Wiki");
-  });
+  followMetadata(window.tools, browser, () => "Social.Wiki");
   const graffiti = new window.Graffiti();
   let session: GraffitiSession | null = null;
   let initialized = false;
@@ -95,9 +89,6 @@ export function startBrowserLoader() {
     }
   }
 
-  // The loader is transparent to the selected browser: routes and unhandled
-  // application events continue across this otherwise invisible document.
-  browser.onUnhandledEvent = (event) => window.emit(event.type, event.detail);
   window.addEventListener("querychange", syncBrowserRoute);
   graffiti.sessionEvents.addEventListener("login", (event) => {
     const detail = (event as GraffitiLoginEvent).detail;

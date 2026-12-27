@@ -1,3 +1,4 @@
+import { useLensOutput } from "../utils/lens-output";
 import { createApp } from "vue";
 import { GraffitiPlugin } from "@graffiti-garden/wrapper-vue";
 import {
@@ -62,6 +63,7 @@ function setup() {
 
     // Initialize the editor, diff and preview with the existing HTML
     const editorHtml = ref("");
+    const publishOutput = useLensOutput(() => editorHtml.value);
     const previewHtml = ref("");
     // The minimal base is only a starting point for the code and local paths.
     // AI creation stays full screen until there is an actual result.
@@ -235,7 +237,7 @@ function setup() {
         if (selectedPath.value === "duplicate" && siteMode.value !== "edit") selectedPath.value = null;
 
         // Local edits reach this point after the draft navigation debounce.
-        window.emit("sw-lens-output", { status: "ok", srcdoc: editorHtml.value });
+        publishOutput("ok", editorHtml.value);
     }
     window.addEventListener("querychange", onQueryChange);
 

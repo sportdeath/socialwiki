@@ -1,5 +1,5 @@
 import type { ParentBridgeEndpointInstaller } from "../bridges/parent";
-import type { NavigableTransclude } from "../bridges/navigation/shared";
+import type { TranscludeElement } from "./element";
 import type { ResolvedDocument } from "../bridges/resolution/shared";
 import { LoadingPage, ErrorPage } from "../status-pages";
 
@@ -22,9 +22,8 @@ type DisplayedFrame = {
  * - connect and destroy the iframe's bridges.
  */
 export class TranscludeFrame {
-  readonly #host: NavigableTransclude;
+  readonly #host: TranscludeElement;
   readonly #installParentBridgeEndpoints: ParentBridgeEndpointInstaller;
-  readonly #onEvent: (event: CustomEvent<unknown>) => void;
   readonly #runtimeSource: Promise<string>;
   readonly #shadow: ShadowRoot;
   readonly #loadingIframe = document.createElement("iframe");
@@ -33,14 +32,12 @@ export class TranscludeFrame {
   #generation = 0;
 
   constructor(
-    host: NavigableTransclude,
+    host: TranscludeElement,
     installParentBridgeEndpoints: ParentBridgeEndpointInstaller,
-    onEvent: (event: CustomEvent<unknown>) => void,
     runtimeSource: Promise<string>,
   ) {
     this.#host = host;
     this.#installParentBridgeEndpoints = installParentBridgeEndpoints;
-    this.#onEvent = onEvent;
     this.#runtimeSource = runtimeSource;
     // Expose nested frames to browser testing and inspection tools. The iframe
     // sandbox, not the shadow root, isolates each document's live DOM.
@@ -94,10 +91,6 @@ export class TranscludeFrame {
   setRoute(route?: string) {
     this.#route = route;
     this.#displayedFrame?.bridges.setRoute(route);
-  }
-
-  send(eventName: string, payload?: unknown) {
-    this.#displayedFrame?.bridges.send(eventName, payload);
   }
 
   async #replaceFrame(next: ResolvedDocument) {
@@ -172,7 +165,6 @@ export class TranscludeFrame {
     const bridges = this.#installParentBridgeEndpoints(
       this.#host,
       iframe,
-      this.#onEvent,
     );
     this.#displayedFrame = {
       iframe,

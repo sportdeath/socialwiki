@@ -5,18 +5,10 @@ import {
   type DocumentRoute,
 } from "./document-route";
 import { serializeRouteUrl } from "./route-serialization";
-import type { EventsChild } from "../events/child";
-import {
-  NAVIGATE_EVENT,
-  NAVIGATION_READY_EVENT,
-  QUERY_EVENT,
-  handleNavigation,
-} from "./shared";
 
-export function installNavigationChild(events: EventsChild) {
+export function installNavigationChild(navigate: (to: string) => void) {
   window.route = route;
-  window.handleNavigation = handleNavigation;
-  window.navigate = (to: string) => events.emit(NAVIGATE_EVENT, { to });
+  window.navigate = navigate;
 
   let currentAddress: string | undefined;
   let currentParamsSerialized: string | undefined;
@@ -159,9 +151,7 @@ export function installNavigationChild(events: EventsChild) {
     },
   });
 
-  events.listen(QUERY_EVENT, (event) => {
-    event.preventDefault();
-    const payload = event.detail;
+  function setQuery(payload: unknown) {
     if (typeof payload !== "object" || payload === null) return;
     const p = payload as Record<string, unknown>;
     if (typeof p.query !== "string") return;
@@ -179,13 +169,7 @@ export function installNavigationChild(events: EventsChild) {
     // Parent updates are observations, not new navigation requests. Updating
     // the underlying state directly avoids echoing the query back upward.
     updateQueryState(params, address);
-  });
-
-  // The parent endpoint is installed after the iframe is inserted. Announcing
-  // readiness on load guarantees it is listening before sending initial state.
-  const announceReady = () => events.emit(NAVIGATION_READY_EVENT);
-  if (document.readyState === "complete") announceReady();
-  else window.addEventListener("load", announceReady, { once: true });
+  }
 
   // We will be selecting links in order to re-write their hrefs
   // to serialize them (which is necessary for unicode).
@@ -347,5 +331,5 @@ export function installNavigationChild(events: EventsChild) {
     window.navigate(navigationHref);
   });
 
-  return documentRoute;
+  return { documentRoute, setQuery };
 }

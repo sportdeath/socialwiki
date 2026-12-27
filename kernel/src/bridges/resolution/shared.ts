@@ -27,29 +27,15 @@ export function isResolvedDocument(value: unknown): value is ResolvedDocument {
   );
 }
 
-export const RESOLUTION_REQUEST_EVENT = "sw-resolution-request";
-export const RESOLUTION_RESPONSE_EVENT = "sw-resolution-response";
-
-declare global {
-  interface Window {
-    /**
-     * Replace the resolver used by this document's transcludes.
-     */
-    handleDocumentResolution: typeof handleDocumentResolution;
-  }
-}
-
-let resolver: DocumentResolver | undefined;
-
-/** Replace the resolver used by this document's transcludes. */
-export function handleDocumentResolution(next: DocumentResolver) {
-  resolver = next;
-}
-
-window.handleDocumentResolution = handleDocumentResolution;
-
-/** Resolve through this document's current handler. */
-export const resolveDocument: DocumentResolver = (src, signal) => {
-  if (!resolver) throw new Error(`No document resolver handled: ${src}`);
-  return resolver(src, signal);
+export const resolverContract = {
+  name: "resolveDocument",
+  description: "Resolve an address to a document and its query.",
+  inputSchema: {
+    type: "object", properties: { src: { type: "string" } },
+    required: ["src"], additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object", required: ["srcdoc", "query"],
+    properties: { srcdoc: { type: "string" }, query: { type: "string" } },
+  },
 };

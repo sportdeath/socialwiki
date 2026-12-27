@@ -1,3 +1,4 @@
+import { useDisplayedSource, useLensOutput } from "../utils/lens-output";
 import ProtectionNotice from "../utils/ProtectionNotice/main";
 import TwoPaneLayout from "../utils/TwoPaneLayout/main";
 import type { GraffitiSession } from "@graffiti-garden/api";
@@ -43,11 +44,8 @@ import { siteChannels } from "../utils/site-channel";
 
 const { composeAddress, composeQuery, parseAddress } = window.route;
 
-function emitLensOutput(status: string, srcdoc?: string) {
-  window.emit("sw-lens-output", { status, srcdoc });
-}
-
 function setup() {
+  const publish = useLensOutput();
   const siteName = ref("");
   const siteQuery = ref("");
   const historyParams = ref(new URLSearchParams());
@@ -76,19 +74,10 @@ function setup() {
 
   const previewHtml = ref("");
 
-  function onPreviewOutput(event: CustomEvent<unknown>) {
-    if (typeof event.detail !== "object" || event.detail === null) return;
-    const { status, srcdoc } = event.detail as Record<string, unknown>;
-    if (typeof status !== "string") return;
-    if (status === "ok") {
-      if (typeof srcdoc !== "string") return;
-      previewHtml.value = srcdoc;
-      emitLensOutput("ok", srcdoc);
-    } else {
-      previewHtml.value = "";
-      emitLensOutput(status);
-    }
-  }
+  useDisplayedSource("previewLens", ({ status, srcdoc }) => {
+    previewHtml.value = status === "ok" ? srcdoc ?? "" : "";
+    publish(status, srcdoc);
+  });
 
   onBeforeUnmount(() => {
     window.removeEventListener("querychange", onQueryChange);
@@ -375,7 +364,7 @@ function setup() {
   watch([siteVersions, isFirstPoll], ([versions, firstPoll]) => {
     if (firstPoll) return;
     if (!versions.length) {
-      emitLensOutput("not-found");
+      publish("not-found");
     }
   });
 
@@ -441,7 +430,7 @@ function setup() {
       // The previous version is no longer the document shown by History,
       // even while the replacement View lens is still loading.
       previewHtml.value = "";
-      emitLensOutput("loading");
+      publish("loading");
     },
     { immediate: true },
   );
@@ -488,7 +477,6 @@ function setup() {
     isUndoingProtection,
     isUpdatingTrust,
     isVersionUntrusted,
-    onPreviewOutput,
     previewAddress,
     previewHref,
     previewRoute,

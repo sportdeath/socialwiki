@@ -391,7 +391,7 @@
                 name="Preview"
                 :src="previewAddress"
                 :route="previewRoute"
-                @sw-lens-output="onPreviewOutput"
+                ref="previewLens"
             ></sw-transclude>
             <sw-transclude
                 v-else

@@ -9,7 +9,7 @@ import {
 export function installEventsChild() {
   const listeners = new Map<string, Set<(event: BridgedEvent) => void>>();
 
-  const emit = (eventName: string, payload?: unknown) => {
+  const emit = (eventName: string, payload?: unknown, transfer: Transferable[] = []) => {
     assertBridgedEventName(eventName);
     window.parent?.postMessage(
       {
@@ -20,10 +20,9 @@ export function installEventsChild() {
       // Sandboxed srcdoc documents have opaque origins. Both halves bind the
       // connection by Window identity instead.
       "*",
+      transfer,
     );
   };
-  window.emit = emit;
-
   const onMessage = (event: MessageEvent<unknown>) => {
     if (event.source !== window.parent) return;
 
@@ -39,8 +38,6 @@ export function installEventsChild() {
     for (const listener of listeners.get(d.eventName) ?? []) {
       listener(childEvent);
     }
-    if (!childEvent.defaultPrevented) window.dispatchEvent(childEvent);
-    if (!childEvent.defaultPrevented) window.onUnhandledEvent?.(childEvent);
   };
 
   window.addEventListener("message", onMessage);
