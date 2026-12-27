@@ -2,22 +2,9 @@ import { expect, it, vi } from "vitest";
 import { installNavigationChild } from "../src/bridges/navigation/child";
 import { createDocumentRouteState } from "../src/bridges/navigation/document-route";
 import { installNavigationParent } from "../src/bridges/navigation/parent";
-import {
-  dispatchNavigation,
-  handleNavigation,
-  NAVIGATE_EVENT,
-  NAVIGATION_READY_EVENT,
-  QUERY_EVENT,
-} from "../src/bridges/navigation/shared";
-import { createEventBridge } from "./events";
-
 it("exposes coherent query state and navigates only on local changes", () => {
-  const events = createEventBridge();
-  const emitted: Array<{ eventName: string; payload: unknown }> = [];
-  events.parent.listen((event) => {
-    emitted.push({ eventName: event.type, payload: event.detail });
-  });
-  installNavigationChild(events.child);
+  const requests: string[] = [];
+  const { setQuery } = installNavigationChild((to) => requests.push(to));
 
   const snapshots: Array<{
     event: string;
@@ -36,35 +23,22 @@ it("exposes coherent query state and navigates only on local changes", () => {
   };
   for (const event of changeEvents) window.addEventListener(event, record);
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact/alice",
     documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/v" },
   });
 
-  expect(snapshots.map(({ event }) => event).sort()).toEqual(
-    [...changeEvents].sort(),
-  );
+  expect(snapshots.map(({ event }) => event).sort()).toEqual([...changeEvents].sort());
   expect(
     snapshots.every(
       ({ query, params, address }) =>
-        query === "?mode=compact/alice" &&
-        params === "mode=compact" &&
-        address === "alice",
+        query === "?mode=compact/alice" && params === "mode=compact" && address === "alice",
     ),
   ).toBe(true);
-  expect(emitted.some(({ eventName }) => eventName === NAVIGATE_EVENT)).toBe(
-    false,
-  );
+  expect(requests).toEqual([]);
 
   window.params.set("sort", "new");
-  expect(emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT)).toEqual(
-    [
-      {
-        eventName: NAVIGATE_EVENT,
-        payload: { to: "?mode=compact&sort=new/alice" },
-      },
-    ],
-  );
+  expect(requests).toEqual(["?mode=compact&sort=new/alice"]);
 
   const link = document.createElement("a");
   link.setAttribute("href", "#/v?/日本語");
@@ -78,17 +52,13 @@ it("exposes coherent query state and navigates only on local changes", () => {
 
   expect(modifierClick.defaultPrevented).toBe(false);
   expect(link.href).toContain("#/v?/%E6%97%A5%E6%9C%AC%E8%AA%9E");
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT),
-  ).toHaveLength(1);
+  expect(requests).toHaveLength(1);
   link.remove();
 
   const percentLink = document.createElement("a");
   percentLink.setAttribute("href", "#/v?/100%20real");
   document.body.append(percentLink);
-  percentLink.dispatchEvent(
-    new MouseEvent("pointerdown", { bubbles: true, cancelable: true }),
-  );
+  percentLink.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
   const percentClick = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,
@@ -97,16 +67,11 @@ it("exposes coherent query state and navigates only on local changes", () => {
 
   expect(percentLink.href).toContain("#/v?/100%2520real");
   expect(percentClick.defaultPrevented).toBe(true);
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT).at(-1),
-  ).toEqual({
-    eventName: NAVIGATE_EVENT,
-    payload: { to: "#/v?/100%20real" },
-  });
+  expect(requests.at(-1)).toEqual("#/v?/100%20real");
   percentLink.remove();
 
   // Mirror the containing query update before preparing a native relative link.
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
     documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/v" },
   });
@@ -114,40 +79,29 @@ it("exposes coherent query state and navigates only on local changes", () => {
   const relativeRouteLink = document.createElement("a");
   relativeRouteLink.setAttribute("href", "?/100%20real/😄");
   document.body.append(relativeRouteLink);
-  relativeRouteLink.dispatchEvent(
-    new MouseEvent("mouseover", { bubbles: true, cancelable: true }),
-  );
+  relativeRouteLink.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, cancelable: true }));
   const relativeRouteClick = new MouseEvent("click", {
     bubbles: true,
     cancelable: true,
   });
   relativeRouteLink.dispatchEvent(relativeRouteClick);
 
-  expect(relativeRouteLink.href).toContain(
-    "#/v?/100%2520real/%F0%9F%98%84",
-  );
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT).at(-1),
-  ).toEqual({
-    eventName: NAVIGATE_EVENT,
-    payload: { to: "?/100%20real/😄" },
-  });
+  expect(relativeRouteLink.href).toContain("#/v?/100%2520real/%F0%9F%98%84");
+  expect(requests.at(-1)).toEqual("?/100%20real/😄");
 
   // A prepared link must be recomposed if only its document route changes.
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
     documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/e" },
   });
   relativeRouteLink.dispatchEvent(
     new MouseEvent("pointerdown", { bubbles: true, cancelable: true }),
   );
-  expect(relativeRouteLink.href).toContain(
-    "#/e?/100%2520real/%F0%9F%98%84",
-  );
+  expect(relativeRouteLink.href).toContain("#/e?/100%2520real/%F0%9F%98%84");
 
   // Relative routes use queryRootUrl, so a link must also be recomposed when
   // that is the only part of its document route which changes.
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
     documentRoute: {
       rootUrl: "https://social.wiki/",
@@ -160,7 +114,7 @@ it("exposes coherent query state and navigates only on local changes", () => {
   );
   expect(relativeRouteLink.href).toContain("first.example/browser.html");
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
     documentRoute: {
       rootUrl: "https://social.wiki/",
@@ -175,7 +129,7 @@ it("exposes coherent query state and navigates only on local changes", () => {
 
   // Removing route context must restore an href serialized under the old
   // route, or a subsequent native new-tab action would use stale context.
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
   });
   relativeRouteLink.dispatchEvent(
@@ -183,7 +137,7 @@ it("exposes coherent query state and navigates only on local changes", () => {
   );
   expect(relativeRouteLink.getAttribute("href")).toBe("?/100%20real/😄");
 
-  events.parent.send(QUERY_EVENT, {
+  setQuery({
     query: "?mode=compact&sort=new/alice",
     documentRoute: {
       rootUrl: "https://social.wiki/",
@@ -205,16 +159,12 @@ it("exposes coherent query state and navigates only on local changes", () => {
     event.preventDefault();
   };
   document.addEventListener("click", stopNativeFragmentNavigation);
-  fragmentLink.dispatchEvent(
-    new MouseEvent("click", { bubbles: true, cancelable: true }),
-  );
+  fragmentLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   document.removeEventListener("click", stopNativeFragmentNavigation);
 
   expect(fragmentPreventedByBridge).toBe(true);
   expect(fragmentTarget.scrollIntoView).toHaveBeenCalledOnce();
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT),
-  ).toHaveLength(3);
+  expect(requests).toHaveLength(3);
   fragmentLink.remove();
   fragmentTarget.remove();
 
@@ -230,9 +180,7 @@ it("exposes coherent query state and navigates only on local changes", () => {
 
   expect(contextMenu.defaultPrevented).toBe(false);
   expect(contextLink.href).toContain("#/v?/Cr%C3%A8me%20br%C3%BBl%C3%A9e");
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT),
-  ).toHaveLength(3);
+  expect(requests).toHaveLength(3);
   contextLink.remove();
 
   const externalLink = document.createElement("a");
@@ -244,15 +192,11 @@ it("exposes coherent query state and navigates only on local changes", () => {
     event.preventDefault();
   };
   document.addEventListener("click", stopExternalNavigation);
-  externalLink.dispatchEvent(
-    new MouseEvent("click", { bubbles: true, cancelable: true }),
-  );
+  externalLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   document.removeEventListener("click", stopExternalNavigation);
 
   expect(externalPreventedByBridge).toBe(true);
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT),
-  ).toHaveLength(4);
+  expect(requests).toHaveLength(4);
   externalLink.remove();
 
   const middleLink = document.createElement("a");
@@ -322,12 +266,7 @@ it("exposes coherent query state and navigates only on local changes", () => {
   rootParamsLink.dispatchEvent(rootParamsClick);
   expect(rootParamsClick.defaultPrevented).toBe(true);
   expect(rootParamsLink.href).toBe("https://social.wiki/#?room=id");
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT).at(-1),
-  ).toEqual({
-    eventName: NAVIGATE_EVENT,
-    payload: { to: "#?room=id" },
-  });
+  expect(requests.at(-1)).toEqual("#?room=id");
   rootParamsLink.remove();
 
   // A copied absolute link is already encoded. Preparing or clicking it must
@@ -336,92 +275,31 @@ it("exposes coherent query state and navigates only on local changes", () => {
   const copiedHref = "https://social.wiki/#?room=id/Cr%C3%A8me";
   copiedLink.setAttribute("href", copiedHref);
   document.body.append(copiedLink);
-  copiedLink.dispatchEvent(
-    new MouseEvent("pointerdown", { bubbles: true, cancelable: true }),
-  );
+  copiedLink.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
   expect(copiedLink.href).toBe(copiedHref);
-  copiedLink.dispatchEvent(
-    new MouseEvent("click", { bubbles: true, cancelable: true }),
-  );
-  expect(
-    emitted.filter(({ eventName }) => eventName === NAVIGATE_EVENT).at(-1),
-  ).toEqual({ eventName: NAVIGATE_EVENT, payload: { to: copiedHref } });
+  copiedLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(requests.at(-1)).toEqual(copiedHref);
   copiedLink.remove();
 
   for (const event of changeEvents) window.removeEventListener(event, record);
 });
 
-it("uses an installed navigation handler instead of the fallback", () => {
-  const transclude = Object.assign(document.createElement("div"), {
-    navigate: vi.fn(),
-  });
-  const onNavigate = vi.fn();
-  const fallback = vi.fn();
-  handleNavigation(onNavigate);
-
-  dispatchNavigation("?/alice", transclude, fallback);
-  expect(onNavigate).toHaveBeenCalledWith("?/alice", transclude);
-  expect(fallback).not.toHaveBeenCalled();
-
-  handleNavigation(undefined);
-  dispatchNavigation("?/bob", transclude, fallback);
-  expect(fallback).toHaveBeenCalledOnce();
-});
-
-it("handles navigation inside the navigation bridge", () => {
-  const events = createEventBridge();
-  const host = document.createElement("sw-transclude");
-  host.setAttribute("srcdoc", "<p>Example</p>");
-  host.navigate = (to) => host.setAttribute("query", to);
-  const parent = installNavigationParent(
-    host,
-    events.parent,
-    createDocumentRouteState(),
-  );
-  const onNavigate = vi.fn();
-  handleNavigation(onNavigate);
-
-  events.child.emit(NAVIGATE_EVENT, { to: "?/handled" });
-  expect(onNavigate).toHaveBeenCalledWith("?/handled", host);
-  expect(host.hasAttribute("query")).toBe(false);
-
-  handleNavigation(undefined);
-  events.child.emit(NAVIGATE_EVENT, { to: "?/default" });
-  expect(host.getAttribute("query")).toBe("?/default");
-
-  parent.destroy();
-});
-
 it("delivers a transclusion query without document-route context", () => {
-  const events = createEventBridge();
-  const emitted: Array<{ eventName: string; payload: unknown }> = [];
-  events.parent.listen((event) => {
-    emitted.push({ eventName: event.type, payload: event.detail });
-  });
-  installNavigationChild(events.child);
-  const parent = installNavigationParent(
-    document.createElement("sw-transclude"),
-    events.parent,
-    createDocumentRouteState(),
-  );
+  const requests: string[] = [];
+  const { setQuery } = installNavigationChild((to) => requests.push(to));
+  const parent = installNavigationParent(createDocumentRouteState());
 
   parent.setQuery("?/Social.Wiki");
-  events.child.emit(NAVIGATION_READY_EVENT);
+  parent.connect(setQuery);
 
   expect(window.query).toBe("?/Social.Wiki");
   expect(window.address).toBe("Social.Wiki");
-  expect(emitted.some(({ eventName }) => eventName === NAVIGATE_EVENT)).toBe(
-    false,
-  );
+  expect(requests).toEqual([]);
   parent.destroy();
 });
 
 it("propagates document route changes when a child's query is unchanged", async () => {
-  const events = createEventBridge();
-  const received: Array<{ type: string; detail: unknown }> = [];
-  events.child.listen(QUERY_EVENT, (event) => {
-    received.push({ type: event.type, detail: event.detail });
-  });
+  const received: unknown[] = [];
 
   Object.defineProperty(window, "query", {
     configurable: true,
@@ -432,22 +310,15 @@ it("propagates document route changes when a child's query is unchanged", async 
     rootUrl: "https://social.wiki/",
     queryPrefix: "?/v",
   });
-  const parent = installNavigationParent(
-    document.createElement("sw-transclude"),
-    events.parent,
-    documentRoute,
-  );
+  const parent = installNavigationParent(documentRoute);
   parent.setRoute("");
   parent.setQuery("?/alice");
-  events.child.emit(NAVIGATION_READY_EVENT);
+  parent.connect((input) => received.push(input));
 
   await vi.waitFor(() => expect(received).toHaveLength(1));
   expect(received.at(-1)).toEqual({
-    type: QUERY_EVENT,
-    detail: {
-      query: "?/alice",
-      documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/v" },
-    },
+    query: "?/alice",
+    documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/v" },
   });
 
   documentRoute.setDocumentRoute({
@@ -455,26 +326,17 @@ it("propagates document route changes when a child's query is unchanged", async 
     queryPrefix: "?/e",
   });
   expect(received.at(-1)).toEqual({
-    type: QUERY_EVENT,
-    detail: {
-      query: "?/alice",
-      documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/e" },
-    },
+    query: "?/alice",
+    documentRoute: { rootUrl: "https://social.wiki/", queryPrefix: "?/e" },
   });
 
   parent.destroy();
 });
 
 it("recomputes a child document route when its route changes", async () => {
-  const events = createEventBridge();
-  const received: Array<{ type: string; detail: unknown }> = [];
-  events.child.listen(QUERY_EVENT, (event) => {
-    received.push({ type: event.type, detail: event.detail });
-  });
+  const received: unknown[] = [];
 
   const parent = installNavigationParent(
-    document.createElement("sw-transclude"),
-    events.parent,
     createDocumentRouteState({
       rootUrl: "https://social.wiki/",
       queryPrefix: "?/v",
@@ -482,36 +344,29 @@ it("recomputes a child document route when its route changes", async () => {
   );
   parent.setRoute("?/alice");
   parent.setQuery("?/alice");
-  events.child.emit(NAVIGATION_READY_EVENT);
+  parent.connect((input) => received.push(input));
 
   await vi.waitFor(() => expect(received).toHaveLength(1));
   expect(received.at(-1)).toEqual({
-    type: QUERY_EVENT,
-    detail: {
-      query: "?/alice",
-      documentRoute: {
-        rootUrl: "https://social.wiki/",
-        queryPrefix: "?/v?/alice",
-      },
+    query: "?/alice",
+    documentRoute: {
+      rootUrl: "https://social.wiki/",
+      queryPrefix: "?/v?/alice",
     },
   });
 
   parent.setRoute("?version=media-id/bob");
   expect(received.at(-1)).toEqual({
-    type: QUERY_EVENT,
-    detail: {
-      query: "?/alice",
-      documentRoute: {
-        rootUrl: "https://social.wiki/",
-        queryPrefix: "?/v?version=media-id/bob",
-      },
+    query: "?/alice",
+    documentRoute: {
+      rootUrl: "https://social.wiki/",
+      queryPrefix: "?/v?version=media-id/bob",
     },
   });
 
   parent.setRoute(undefined);
   expect(received.at(-1)).toEqual({
-    type: QUERY_EVENT,
-    detail: { query: "?/alice" },
+    query: "?/alice",
   });
 
   parent.destroy();

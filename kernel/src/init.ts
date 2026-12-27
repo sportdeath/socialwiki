@@ -5,22 +5,14 @@ import { installChildBridgeEndpoints } from "./bridges/child";
 import { DEFAULT_DOCUMENT_ROUTE } from "./constants";
 import { createDocumentRouteState } from "./bridges/navigation/document-route";
 import { serializeRouteUrl } from "./bridges/navigation/route-serialization";
-import { handleNavigation } from "./bridges/navigation/shared";
 import { createParentBridgeEndpointInstaller } from "./bridges/parent";
 import { createPeripheralsHost } from "./bridges/peripherals/host";
 import { installGuardIdentity } from "./bridges/graffiti/identity";
-import {
-  applyDocumentMetadata,
-  isDocumentMetadata,
-  DOCUMENT_METADATA_EVENT,
-} from "./bridges/document-metadata/shared";
+import { followMetadata } from "./bridges/document-metadata/shared";
 import { createPeripheralPermissions } from "./bridges/peripherals/permissions";
+import { createRootTools } from "./bridges/tools/host";
 import { createDefaultResolver } from "./bridges/resolution/default";
 import { serializeDocument } from "./bridges/resolution/document";
-import {
-  handleDocumentResolution,
-  resolveDocument,
-} from "./bridges/resolution/shared";
 import { canReplaceRouteHistory, decodeUrlQuery } from "./url-route";
 import { installBrowserImports } from "./browser-imports";
 
@@ -80,15 +72,14 @@ if (window.top !== window) {
       document.createElement("body"),
     );
 
-    // Install top-level services: Graffiti, peripherals, resolution, and navigation
+    // Install the host services and share the permission queue.
     const graffitiGuarded = TEST_GRAFFITI ? undefined : new GraffitiGuarded();
-    const peripherals = createPeripheralsHost(
-      undefined,
-      createPeripheralPermissions(TEST_GRAFFITI ? {} : {
-        dataPermissionUrl: (source) => graffitiGuarded!.auditUrl({ source }),
-      }),
-    );
-    handleDocumentResolution(createDefaultResolver(kernelUrl, kernelSource));
+    const permissions = createPeripheralPermissions(TEST_GRAFFITI ? {} : {
+      dataPermissionUrl: (source) => graffitiGuarded!.auditUrl({ source }),
+    });
+    const peripherals = createPeripheralsHost(undefined, permissions);
+    const tools = createRootTools(guardPath, permissions.askTool);
+    const resolveDocument = createDefaultResolver(kernelUrl, kernelSource);
     // Most pages resolve URLs relative to a default route (https://social.wiki),
     // but allow browser-like documents to override this route with their own roots
     const configuredDocumentRoute = currentScript.getAttribute(
@@ -128,8 +119,10 @@ if (window.top !== window) {
         ? new GraffitiLocal()
         : graffitiGuarded!,
       resolve: resolveDocument,
+      navigate: (_: HTMLElement, to: string) => navigateTab(to),
       documentRoute,
       peripherals,
+      tools,
     };
     const installParentBridgeEndpoints =
       createParentBridgeEndpointInstaller(bridgedServices);
@@ -157,15 +150,7 @@ if (window.top !== window) {
       documentTitle || new URL(documentUrl).hostname,
     );
     transclude.setAttribute("srcdoc", html);
-    transclude.addEventListener(DOCUMENT_METADATA_EVENT, (event) => {
-      const metadata = (event as CustomEvent<unknown>).detail;
-      if (!isDocumentMetadata(metadata)) return;
-      event.preventDefault();
-      applyDocumentMetadata(
-        metadata,
-        documentTitle || new URL(documentUrl).hostname,
-      );
-    });
+    followMetadata(tools.api, transclude, () => documentTitle || new URL(documentUrl).hostname);
 
     // Forward any changes to the route to the top-level document
     const syncRoute = () => {
@@ -177,7 +162,7 @@ if (window.top !== window) {
     syncRoute();
     window.addEventListener("hashchange", syncRoute);
 
-    handleNavigation((to) => {
+    function navigateTab(to: string) {
       try {
         const url =
           serializeRouteUrl(to, rootRoute) ??
@@ -201,7 +186,7 @@ if (window.top !== window) {
       } catch {
         // Ignore malformed requests.
       }
-    });
+    }
 
     document.body.appendChild(transclude);
   };

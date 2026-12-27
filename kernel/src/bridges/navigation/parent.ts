@@ -1,66 +1,31 @@
-import type { EventsParent } from "../events/parent";
-import {
-  childDocumentRoute,
-  type DocumentRouteState,
-} from "./document-route";
-import {
-  dispatchNavigation,
-  type NavigableTransclude,
-  NAVIGATE_EVENT,
-  NAVIGATION_READY_EVENT,
-  QUERY_EVENT,
-} from "./shared";
-import { handleDefaultNavigation } from "./default";
+import { childDocumentRoute, type DocumentRouteState, type DocumentRoute } from "./document-route";
 
-export function installNavigationParent(
-  host: NavigableTransclude,
-  events: EventsParent,
-  documentRoute: DocumentRouteState,
-) {
+type QuerySetter = (input: { query: string; documentRoute?: DocumentRoute }) => void;
+
+export function installNavigationParent(documentRoute: DocumentRouteState) {
   let query: string | undefined;
   let route: string | undefined;
-  let ready = false;
+  const receivers = new Set<QuerySetter>();
 
-  const sendQuery = () => {
-    if (!ready || query === undefined) return;
+  const sendQuery = (targets: Iterable<QuerySetter> = receivers) => {
+    if (!receivers.size || query === undefined) return;
     const parentRoute = documentRoute.getDocumentRoute();
-    const childRoute = parentRoute
-      ? childDocumentRoute(parentRoute, route)
-      : null;
-    events.send(QUERY_EVENT, {
-      query,
-      ...(childRoute ? { documentRoute: childRoute } : {}),
-    });
+    const childRoute = parentRoute ? childDocumentRoute(parentRoute, route) : null;
+    const input = childRoute ? { query, documentRoute: childRoute } : { query };
+    for (const deliver of targets) deliver(input);
   };
 
   const stopRouteUpdates = documentRoute.onDocumentRouteChange(sendQuery);
 
-  const stopListening = events.listen((event) => {
-    if (event.type === NAVIGATE_EVENT) {
-      const payload = event.detail;
-      if (typeof payload !== "object" || payload === null) return;
-      const { to } = payload as Record<string, unknown>;
-      if (typeof to !== "string") return;
-
-      event.preventDefault();
-      dispatchNavigation(to, host, () =>
-        handleDefaultNavigation(host, to),
-      );
-      return;
-    }
-    if (event.type !== NAVIGATION_READY_EVENT) return;
-    event.preventDefault();
-
-    // setQuery may run before the child is ready. Send its latest stored value
-    // now and push subsequent changes directly.
-    ready = true;
-    sendQuery();
-  });
-
   return {
     destroy() {
-      stopListening();
       stopRouteUpdates();
+      receivers.clear();
+    },
+    connect(setQuery: QuerySetter) {
+      receivers.add(setQuery);
+      sendQuery([setQuery]);
+      return () => receivers.delete(setQuery);
     },
     setRoute(nextRoute?: string) {
       route = nextRoute;

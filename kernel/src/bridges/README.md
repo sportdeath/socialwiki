@@ -18,10 +18,12 @@ helpers, and future guarded bridges should use the same identity logic.
 
 ## Bridge Catalog
 
-- `events`: a basic event channel used by higher-level bridges. Event names
-  must begin with `sw-` so they cannot impersonate native DOM events.
+- `events` is private transport for the initial tools port, external embeds and autosizing. It never dispatches application messages to document code.
+- [`tools`](tools/README.md) routes live registrations up the frame tree and explicit
+  provisions down. Each provision requires permission by default. The host prompts
+  once per invocation if any provision on the route requires it.
 - `navigation`: link handling across documents. Containers may replace the
-  transclusion's default with `window.handleNavigation()`. A routed transclusion then
+  default by providing a `navigate` tool to one child. A routed transclusion then
   composes query-relative navigation with its `route` and forwards it outward;
   an empty route forwards unchanged. An unrouted side transclusion instead
   calls `transclude.navigate()` to keep unhandled query-relative navigation

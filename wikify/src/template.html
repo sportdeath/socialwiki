@@ -91,7 +91,7 @@
   </p>
   <sw-transclude v-else :name="siteName" :aria-label="`${title} content`" permission-scope="inherit"
     :srcdoc="displayed.html" :query="siteQuery" route=""
-    @sw-document-metadata="onChildMetadata">
+    ref="content">
   </sw-transclude>
 </main>
 

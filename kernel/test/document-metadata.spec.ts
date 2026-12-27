@@ -6,7 +6,6 @@ import {
   isDocumentMetadata,
   normalizeDocumentIcon,
   readDocumentMetadata,
-  DOCUMENT_METADATA_EVENT,
 } from "../src/bridges/document-metadata/shared";
 
 it("accepts only absolute HTTPS and image data icons", () => {
@@ -79,22 +78,29 @@ it("reports initial and dynamic title and icon changes", async () => {
   document.head.append(icon);
   document.title = "First";
   const emit = vi.fn();
-  const bridge = installDocumentMetadataChild({ emit });
+  const bridge = installDocumentMetadataChild({
+    register: vi.fn().mockResolvedValue({}),
+    call: (_tool, input) => { emit(input); return Promise.resolve(null); },
+    watch: (_schema, ready) => {
+      ready({ name: "receiveMetadata" } as any, { via: parent, direct: true });
+      return () => {};
+    },
+  } as import("../src/bridges/tools/shared").DocumentTools);
   window.dispatchEvent(new Event("load"));
-  expect(emit).toHaveBeenLastCalledWith(DOCUMENT_METADATA_EVENT, {
+  expect(emit).toHaveBeenLastCalledWith({
     title: "First", icon: "https://example.com/first.svg",
   });
 
   document.title = "Second";
   icon.href = "data:image/png;base64,AA==";
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(emit).toHaveBeenLastCalledWith(DOCUMENT_METADATA_EVENT, {
+  expect(emit).toHaveBeenLastCalledWith({
     title: "Second", icon: "data:image/png;base64,AA==",
   });
 
   icon.remove();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(emit).toHaveBeenLastCalledWith(DOCUMENT_METADATA_EVENT, {
+  expect(emit).toHaveBeenLastCalledWith({
     title: "Second", icon: null,
   });
 

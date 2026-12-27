@@ -28,7 +28,13 @@ it.each([false, true])("loads the default browser as HTML (logged in: %s)", asyn
     async *discover() {}
   } as any;
   window.query = "?/v?/Social.Wiki";
+  vi.stubGlobal("tools", {
+    register: vi.fn().mockResolvedValue({}),
+    watch: vi.fn(() => () => {}),
+  });
+  vi.stubGlobal("reportError", (error: unknown) => { throw error; });
   document.body.innerHTML = "<sw-transclude></sw-transclude>";
+  Object.assign(document.querySelector("sw-transclude")!, { provideTool: vi.fn() });
   const { startBrowserLoader } = await import("../../lenses/src/bootstrap");
   startBrowserLoader();
   if (loggedIn) {

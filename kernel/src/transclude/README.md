@@ -129,58 +129,30 @@ Capabilities such as Graffiti, navigation, and document resolution are restored
 across iframe boundaries via ["Bridges"](../bridges/). The transclude code intentionally
 does not implement this functionality itself and bridges are designed to be independent and modular.
 
-## Events
+## Tools
 
-`send(eventName, payload)` sends an event into the immediate child document,
-which can listen with `window.addEventListener(eventName, listener)`.
-Events emitted by that document via `window.emit(eventName, payload)` can be
-observed with `transcludeEl.addEventListener(eventName, listener)`.
-Every bridged event name must begin with `sw-`; this keeps synthetic events
-from colliding with native DOM events such as `click` or `submit`.
+`const revoke = transclude.provideTool(tool)` makes a [tool](../bridges/tools/README.md)
+visible to this element's document. Each call returns an independent revoker.
+Repeated provisions of the same handle share one offer. Sharing survives
+a new source on the same element with the same permission identity. Removal,
+identity change or provider withdrawal ends all affected provisions. By default
+the host asks on each use. `transclude.provideTool(tool, { requirePermission: false })`
+passes on the caller's access. A requirement on any handoff or overlapping
+provision still triggers one prompt per call.
 
-A transparent lens, like the View lens, may decide to propagate unhandled events
-in either direction, but forwarding is not enabled by default:
+Use `{ fallback: true }` to provide a default for this child. A regular provision
+of the same name withdraws all matching fallback handles and their onward
+provisions. Removing the last override restores fresh handles. Forwarding
+is regular unless explicitly marked as a fallback again.
 
-```ts
-transclude.onUnhandledEvent = ({ type, detail }) => window.emit(type, detail);
-window.onUnhandledEvent = ({ type, detail }) => transclude.send(type, detail);
-```
+## Routing and resolution
 
-## Navigation
+The container supplies the [default tools](../bridges/tools/environment.ts) that implement links and transclusion. A link asks `navigate({ to })` on the immediate parent. Each routed container applies its own route before requesting navigation outward. An unrouted child can change its own query. Only routed documents can traverse tab history.
 
-Navigation requests can be intercepted with `window.handleNavigation()`, otherwise
-they are performed according to the `route` attribute.
+The child registers `setQuery` once it can receive state. The container sends its latest query and route, even if they changed during startup. Back and Forward update the same state. Local observers still receive `querychange`.
 
-The handler receives both the requested destination and the transclusion that
-requested it. `transclude.navigate()` applies a relative query locally and
-reflects it into `src` or `query`; `window.navigate()` sends a request upward:
+When a document embeds `<sw-transclude src="Garden?/flowers">`, that document calls its supplied `resolveDocument({ src })` and renders the resulting `{ srcdoc, query }`. The root default returns the packaged View lens. The result may reuse the same HTML with a different query.
 
-```ts
-window.handleNavigation((to, transclude) => {
-  if (to.startsWith("?")) transclude.navigate(to);
-  else window.navigate(to);
-});
-```
+To replace a default, register a tool of that name and provide it on the child whose requests should change. This affects requests made **by** the child. To choose what the child itself runs, set its `srcdoc` or `src`.
 
-## Resolution and rendering
-
-Transclude on its own does not interpret a `src` such as `example?/profile`.
-Document requests are bubbled up until they are intercepted and a response is
-returned back down.
-
-```text
-src
- │
- ▼
-document resolver
- │  { srcdoc, query }
- ▼
-transclude frame
-```
-
-The kernel establishes a top-level fallback resolver that delegates the complete `src`
-address to its packaged View lens. Documents can replace this resolver with
-alternative View lenses to introduce different governance into the system.
-
-Any document can intercept resolution requests with `window.handleDocumentResolution()`
-and act as the browser for its own descendants.
+See the [authoring guide](../../../DOCUMENT_AUTHORING.md#tools) for discovery and callbacks.

@@ -1,10 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { installHistoryChild } from "../src/bridges/history/child";
-import { installHistoryParent } from "../src/bridges/history/parent";
-import { HISTORY_TRAVERSE_EVENT } from "../src/bridges/history/shared";
+import { traverseHistory } from "../src/bridges/history/parent";
 import { createDocumentRouteState } from "../src/bridges/navigation/document-route";
 import type { NavigableTransclude } from "../src/bridges/navigation/shared";
-import { createEventBridge } from "./events";
 
 const methods = ["back", "forward", "go"] as const;
 const originalDescriptors = Object.fromEntries(
@@ -21,16 +19,10 @@ afterEach(() => {
 });
 
 it("forwards routed back, forward, and go requests from a child", () => {
-  const events = createEventBridge();
   const route = createDocumentRouteState();
   const deltas: number[] = [];
-  events.parent.listen((event) => {
-    if (event.type === HISTORY_TRAVERSE_EVENT) {
-      deltas.push((event.detail as { delta: number }).delta);
-    }
-  });
   const nativeGo = vi.spyOn(history, "go").mockImplementation(() => {});
-  installHistoryChild(events.child, route);
+  installHistoryChild((delta) => deltas.push(delta), route);
 
   history.back();
   history.forward();
@@ -49,30 +41,27 @@ it("forwards routed back, forward, and go requests from a child", () => {
 });
 
 it("accepts traversal only from a publicly routed child", () => {
-  const events = createEventBridge();
   const route = createDocumentRouteState({
     rootUrl: "https://social.wiki/",
     queryPrefix: "?/v",
   });
   const host = document.createElement("div") as NavigableTransclude;
   const go = vi.spyOn(history, "go").mockImplementation(() => {});
-  const stop = installHistoryParent(host, events.parent, route);
 
-  events.child.emit(HISTORY_TRAVERSE_EVENT, { delta: -1 });
+  traverseHistory(host, route, -1);
   expect(go).not.toHaveBeenCalled();
 
   host.setAttribute("route", "invalid");
-  events.child.emit(HISTORY_TRAVERSE_EVENT, { delta: -1 });
+  traverseHistory(host, route, -1);
   expect(go).not.toHaveBeenCalled();
 
   host.setAttribute("route", "");
-  events.child.emit(HISTORY_TRAVERSE_EVENT, { delta: -1 });
-  events.child.emit(HISTORY_TRAVERSE_EVENT, { delta: 1 });
+  traverseHistory(host, route, -1);
+  traverseHistory(host, route, 1);
   expect(go.mock.calls).toEqual([[-1], [1]]);
 
   for (const delta of [0, 1.5, "-1", Number.MAX_VALUE]) {
-    events.child.emit(HISTORY_TRAVERSE_EVENT, { delta });
+    traverseHistory(host, route, delta);
   }
   expect(go).toHaveBeenCalledTimes(2);
-  stop();
 });

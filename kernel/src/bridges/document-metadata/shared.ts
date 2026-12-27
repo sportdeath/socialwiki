@@ -1,4 +1,22 @@
-export const DOCUMENT_METADATA_EVENT = "sw-document-metadata";
+import type { DocumentTools } from "../tools/shared";
+import type { TranscludeElement } from "../../transclude/element";
+import { receiveValue } from "../tools/value";
+
+export const metadataContract = {
+  get: "getMetadata",
+  receive: "receiveMetadata",
+  description: "the document title and icon.",
+  schema: {
+    type: "object", required: ["title", "icon"], additionalProperties: false,
+    properties: { title: { type: "string" }, icon: { type: ["string", "null"] } },
+  },
+};
+
+export function followMetadata(tools: DocumentTools, child: TranscludeElement, fallback: () => string) {
+  return receiveValue(tools, child, metadataContract, value => {
+    if (isDocumentMetadata(value)) applyDocumentMetadata(value, fallback());
+  });
+}
 
 export type DocumentMetadata = {
   title: string;

@@ -10,7 +10,6 @@ type Listener = (event: BridgedEvent) => void;
 
 export function installEventsParent(
   iframe: HTMLIFrameElement,
-  passThrough?: Listener,
 ) {
   let destroyed = false;
   const listeners = new Set<Listener>();
@@ -30,7 +29,6 @@ export function installEventsParent(
       cancelable: true,
     });
     for (const listener of listeners) listener(childEvent);
-    if (!childEvent.defaultPrevented) passThrough?.(childEvent);
   };
 
   window.addEventListener("message", onMessage);
