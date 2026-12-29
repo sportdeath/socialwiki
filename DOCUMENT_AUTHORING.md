@@ -11,8 +11,7 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
   ```html
   <script src="https://social.wiki/init.js"></script>
   ```
-  It sets up the runtime, defines `window.Graffiti` and other globals, and provides an import map for `"vue"` and `"@graffiti-garden/wrapper-vue"`
-- Do not add your own import map. Use full CDN URLs for packages other than `"vue"` and `"@graffiti-garden/wrapper-vue"`
+  It sets up the runtime, defines `window.Graffiti` and other globals, and provides an import map for `"vue"` and `@graffiti-garden` packages (`/wrapper-vue`, `/wrapper-synchronize`, `/helper-files`, `/api`). Use full CDN URLs for all other packages.
 - Import each Vue helper you use from `"vue"` (such as `ref` or `computed`); there is no global `Vue`.
 - HTML structure:
   ```html
@@ -53,7 +52,7 @@ This guide describes the Social.Wiki runtime, Graffiti's data model and API, and
 
 The document runs in a sandboxed originless iframe. Most browser functionalities are restored by <https://social.wiki/init.js> but others are unavailable.
 
-- You MAY use the following features when available.
+- You MAY use the following features when available:
   - `<title>` and `document.title`
   - `<link rel="icon">` with an absolute HTTPS URL or an image `data:` URL
   - External iframe embeds, such as YouTube embeds.
@@ -65,6 +64,7 @@ The document runs in a sandboxed originless iframe. Most browser functionalities
   - Web Bluetooth (including LE scans), Web NFC, Web MIDI, WebUSB, WebHID and Web Serial
   - Motion, orientation, Generic Sensors, gamepads and vibration
   - Inline WebXR and `window.openXR(html)` for a separately authorized immersive viewer
+
 - Do NOT use `window.location`, `window.origin`, or `window.open`
 - Do NOT use cookies, `localStorage`, or `IndexedDB`. Use Graffiti for data persistence.
 - Do NOT use service workers or push notifications.
@@ -97,33 +97,46 @@ The document runs in a sandboxed originless iframe. Most browser functionalities
 
 ### Data types
 
-#### Graffiti Objects
+```ts
+/** The atomic unit of social activity in Graffiti */
+interface GraffitiObject {
+  /** Freeform JSON that can also contain byte string values (as `Blob` NOT `Uint8Array`). Use human-readable properties and values because system permission dialogs may show them to users. */
+  value: {}
+  /** Globally unique, immutable object identifier */
+  url: string
+  /** Object creator identifier */
+  actor: string
+  /** Objects can be retrieved ONLY by querying channels or knowing URL */
+  channels: string[]
+  /** allowed omitted/undefined/null -> public object; `[]` -> creator-only; list -> restricted to listed actors */
+  allowed?: string[] | null
+}
+```
 
-`GraffitiObject` contains:
+```ts
+/** An object's URL and actor are assigned only after posting */
+type GraffitiObjectPrePost = Omit<GraffitiObject, "url" | "actor">
+```
 
-- `value`: freeform JSON. Use human-readable properties and values because system permission dialogs may show them to users.
-- `channels`: `string[]` (discoverable ONLY by querying channels)
-- `allowed?: string[] | null` (omitted/undefined/null -> public; `[]` -> creator-only; list -> restricted to listed actors)
-- `actor`: string (creator; only creator can delete)
-- `url`: string (unique object identifier/locator)
+```ts
+/** A session is a largely opaque structure, received from logging in and needed to perform certain actions */
+interface GraffitiSession {
+  /** The identity of the logged in actor */
+  actor: string
+}
+```
 
-Objects can be at most 32Kb including channels/allowed/etc. This is plenty for most uses (don't bother measuring) but do not use them for data that may be unrestricted in size, such as a whole blog post or a save file in a game. Store large data as "media" instead with metadata describing and linking to the media in an object. Objects are queryable, media is not.
-
-#### Graffiti Media
-
-`GraffitiMedia` contains:
-
-- `data`: `Blob` (binary data plus media type)
-- `actor`: string (uploader; only uploader can delete)
-- `allowed?: string[] | null` (same as for objects)
-
-#### Login Sessions
-
-- `session`: `GraffitiSession`
-  - `undefined` -> initializing (show "Loading...")
-  - `null` -> logged out (show "Log in" button calling `graffiti.login()`)
-  - `{ actor }` -> logged in (show "Log out" calling `graffiti.logout(session)`)
-- Get session from `useGraffitiSession()` in Composition API or `this.$graffitiSession.value` in Options API.
+```ts
+/** When reading Graffiti objects, these options are available */
+interface GraffitiReadOptions {
+  /** Login session is necessary for receiving private objects. Do not pass in unless you explicitly want private objects */
+  session?: GraffitiSession | null
+  /** Rejects objects above a certain size */
+  maxSize?: number
+  /** When false, reuses cached results, if available. When true, cache is ignored. */
+  refresh?: boolean
+}
+```
 
 #### Object Schemas
 
@@ -145,28 +158,13 @@ You may use these methods; do not invent other APIs:
 
 ```ts
 post(
-  partialObject: { value: {}, channels: string[], allowed?: string[] | null },
+  partialObject: GraffitiObjectPrePost,
   session: GraffitiSession
 ) => Promise<GraffitiObject>
 ```
 
 - Provide everything except `actor`/`url`; they are assigned and returned.
-
-#### graffiti.get
-
-```ts
-get(
-  url: string | { url: string },
-  schema: JSONSchema,
-  session?: GraffitiSession | null
-) => Promise<GraffitiObject>
-```
-
-- Validates against required JSON schema.
-- Fetches one object by its known URL; use discovery (below) to find multiple objects by channel.
-- If `session` omitted, object must be public (`allowed` omitted/undefined/null).
-- Only use `session` if you explicitly want to include private objects.
-- If retriever != creator, `allowed`/`channels` are masked (BCC-like).
+- Resolves optimistically, see `graffiti.flush`
 
 #### graffiti.delete
 
@@ -177,39 +175,49 @@ delete(
 ) => Promise<GraffitiObject>
 ```
 
-- Only creator may delete.
+- Only creator, `object.actor`, may delete.
+- Resolves optimistically, see `graffiti.flush`
 
-#### graffiti.postMedia
+#### graffiti.flush
 
 ```ts
-postMedia(
-  partialMedia: { data: Blob, allowed?: string[] | null },
+flush(
+  url: string | { url: string },
   session: GraffitiSession
-) => Promise<string>
+) => Promise<void>
 ```
 
-- Returns media URL; media is NOT discoverable.
+- Post and delete resolve optimistically before they reach other people. Use `flush` on the object/url to await confirmation after awaiting original post/delete
+- Use flush when confirmation is useful to the user (e.g. showing whether a chat message was sent) or necessary for a subsequent action (e.g. sharing a file's URL). Otherwise, let Graffiti handle delivery/retries in the background.
+- `flush` may error. Call `flush` again on the URL to retry or `delete` to clean up.
 
-#### graffiti.getMedia
+#### graffiti.sizeOf
 
 ```ts
-getMedia(mediaUrl: string, accept: { types?: string[], maxBytes?: number }, session?: GraffitiSession | null)
-=> Promise<GraffitiMedia>
+sizeOf(
+  object: GraffitiObject | GraffitiObjectPrePost,
+  session?: GraffitiSession | null
+) => Promise<number>
 ```
 
-- Accept types are mime types (e.g. `image/*`, `text/plain`); if no match, call fails.
-- `maxBytes` limits the accepted media size in bytes.
-- Accept is REQUIRED even if you want to accept all types: `getMedia(url, {})`
-- If `session` omitted, media must be public (`allowed` omitted/undefined/null).
-- Only use `session` if you explicitly want to include private media.
+- Returns the size of an object in bytes. `readOptions.maxSize` rejects objects based on this measurement
+- If the object is pre-post (no URL/actor yet), use a `session` to upper bound the size of the posted object.
 
-#### graffiti.deleteMedia
+#### graffiti.get
 
 ```ts
-deleteMedia(mediaUrl: string, session: GraffitiSession) => Promise<void>
+get(
+  url: string | { url: string },
+  schema: JSONSchema,
+  options?: GraffitiReadOptions | null
+) => Promise<GraffitiObject>
 ```
 
-- Only poster may delete.
+- Validates against required JSON schema.
+- Fetches one object by its known URL; use discovery (below) to find multiple objects by channel.
+- If retriever != creator, `allowed`/`channels` are masked (BCC-like).
+- `options.maxSize` defaults to Infinity. Lower it to limit.
+- `options.refresh` defaults to false. Set it to true to check for changes (object content is immutable, but refresh can check for deletion)
 
 #### graffiti.login
 
@@ -254,7 +262,17 @@ Here, `Ref<T>` is a reactive value accessed with `.value` in JavaScript; `MaybeR
   - `useGraffiti(): Graffiti`
   - `useGraffitiSession(): Ref<GraffitiSession | null | undefined>`
 
+Session meanings:
+- `undefined` -> initializing (show "Loading...")
+- `null` -> logged out (show "Log in" button calling `graffiti.login()`)
+- `GraffitiSession` -> logged in (show "Log out" calling `graffiti.logout(session)`)
+
 #### Composables (components are equivalent, but outputs come via `v-slot`)
+
+Each option can also be a ref or getter:
+```ts
+type ReactiveOptions<T> = { [K in keyof T]: MaybeRefOrGetter<T[K]> }
+```
 
 ##### useGraffitiDiscover
 
@@ -262,8 +280,7 @@ Here, `Ref<T>` is a reactive value accessed with `.value` in JavaScript; `MaybeR
 useGraffitiDiscover(
   channels: MaybeRefOrGetter<string[]>,
   schema: MaybeRefOrGetter<JSONSchema>,
-  session?: MaybeRefOrGetter<GraffitiSession | null | undefined>,
-  autopoll?: MaybeRefOrGetter<boolean>,
+  options?: ReactiveOptions<GraffitiReadOptions & { autopoll?: boolean }> | null,
 ) => {
   isFirstPoll: Ref<boolean>;
   objects: Ref<GraffitiObject[]>;
@@ -272,8 +289,6 @@ useGraffitiDiscover(
 }
 ```
 
-- If `session` omitted, will only return public objects (`allowed` omitted/undefined/null).
-- Only use `session` if you explicitly want to include private objects.
 - Component `<graffiti-discover :channels="[...]" :schema="{...}" v-slot="{ objects, error, isFirstPoll, poll }">`
 - Discovery automatically polls when first attached and when arguments change. Use `poll()` only for explicit refresh.
 - `isFirstPoll` stays true until the first successful poll after a change of arguments; use it as a loading signal.
@@ -282,6 +297,9 @@ useGraffitiDiscover(
 - Discover calls are expensive. For per-item data (e.g. reactions), discover in batches. E.g. pass `() => posts.objects.value.map(post => post.url)` to a second `useGraffitiDiscover`; do not put a discovery in each repeated row.
 - Discover queries are cached when channels and schema are static, avoid routine changes to channels/schema arguments.
 - Pass an array of channels even for one channel: `:channels="['my-channel']"`
+- `options.maxSize` defaults to 32 KiB. This is plenty for most objects, but if the object is based on unbounded user input, either raise `options.maxSize` or reject based on `graffiti.sizeOf` before posting.
+- `options.refresh` defaults to `true`. When possible, for a local-first experience, set `refresh: false` to show cached results, then poll: `watch(isFirstPoll, first => { if (!first) poll() })`
+- Avoid shifting content while someone is reading. For example, keep existing posts in place and show a floating "New posts" button.
 
 ##### useGraffitiGet
 
@@ -289,7 +307,7 @@ useGraffitiDiscover(
 useGraffitiGet(
   url: MaybeRefOrGetter<string | { url: string }>,
   schema: MaybeRefOrGetter<JSONSchema>,
-  session?: MaybeRefOrGetter<GraffitiSession | null | undefined>,
+  options?: ReactiveOptions<GraffitiReadOptions> | null,
 ) => {
   object: Ref<GraffitiObject | null | undefined>;
   error: Ref<Error | null>;
@@ -297,31 +315,8 @@ useGraffitiGet(
 }
 ```
 
-- If `session` omitted, will only return public objects (`allowed` omitted/undefined/null).
-- Only use `session` if you explicitly want to include private objects.
 - `object` is `undefined` while loading and `null` when no object is available. When `object` is `null`, `error === null` means not found; otherwise `error` contains the failure.
 - Component equivalent: `<graffiti-get :url="url" :schema="{ ... }" v-slot="{ object, error, poll }">`
-
-##### useGraffitiGetMedia
-
-```ts
-useGraffitiGetMedia(
-  url: MaybeRefOrGetter<string>,
-  accept: MaybeRefOrGetter<{ types?: string[], maxBytes?: number }>,
-  session?: MaybeRefOrGetter<GraffitiSession | null | undefined>,
-) => {
-  media: Ref<GraffitiMedia & { dataUrl: string } | null | undefined>;
-  error: Ref<Error | null>;
-  poll: () => Promise<void>;
-}
-```
-
-- A Graffiti media URL cannot go directly in `<img src>`. For ordinary display, use `<graffiti-get-media :url="url" :accept="{ ... }"></graffiti-get-media>`; it handles common media types and a download fallback.
-- For custom rendering, use the composable's `media.dataUrl` or the component's `v-slot="{ media, error, poll }"`.
-- `media` is `undefined` while loading and `null` when no media is available. When `media` is `null`, `error === null` means not found; otherwise `error` contains the failure.
-- Accept is REQUIRED even if you want to accept all types. In that case `accept={}`
-- If `session` omitted, will only return public media (`allowed` omitted/undefined/null).
-- Only use `session` if you explicitly want to include private media.
 
 ##### useGraffitiActorToHandle
 
@@ -382,7 +377,7 @@ To make your document usable and secure under this model:
   - h3 for geolocation
   - other stable identifiers as needed
   - Do NOT use `window.location.href`. It is not available.
-  - Actor/object/media URLs need no prefix. Use short custom prefixes such as `topic:` or `geolocation:`, not URLs (i.e. folksonomy, not the semantic web).
+  - Actor and object URLs need no prefix. For other channel constructions, use short custom prefixes such as `topic:` or `geolocation:`, not URLs (i.e. folksonomy, not the semantic web).
 - Always pass channels as an array, even for one channel.
 - Explain channel intent in comments.
 - Remember: you cannot truly prevent others from posting to your channels outside your UI.
@@ -397,6 +392,29 @@ To make your document usable and secure under this model:
 - To enable removal by non-owners, post a new object describing the removal and interpret it in your UI; it does not delete the original object.
   - Example value: `{ action: 'Remove post', post: "GRAFFITI_OBJECT_URL" }`
 - Create additional objects to enable other forms of collaboration and moderation.
+
+### Files over Graffiti
+
+To post a file with Graffiti, create an object with value `{ file, type }`. Graffiti only keeps the bytes of a `Blob` or `File`, so store the MIME type explicitly.
+
+```js
+import { fileSchema, fileBlobUrl } from "@graffiti-garden/helper-files";
+
+const file = input.files[0]; // From <input type="file">
+const { url } = await graffiti.post({ value: { file, type: file.type }, channels: [] }, session);
+await graffiti.flush(url, session); // Before sharing the URL in another object
+await graffiti.post({ value: { photo: url, alt: "A picture of...", ... }, channels: ["my-photos"] }, session);
+```
+
+Read an image with `await graffiti.get(url, fileSchema(["image/*"]))`. Use `fileSchema()` to accept any file.
+
+```html
+<graffiti-get :url="url" :schema="fileSchema(['image/*'])" v-slot="{ object }">
+  <img :src="fileBlobUrl(object)" alt="My cool picture">
+</graffiti-get>
+```
+
+Only use the temporary browser URL from `fileBlobUrl(object)` for display. Save and share `object.url`.
 
 ## Transclusion (most documents do not need this)
 
@@ -446,7 +464,7 @@ Transclusion is including one Social.Wiki document within another.
 - A lens receives the site's address in `window.address` (parse it with `window.route.parseAddress`) and lens options in `window.params`.
 - Site versions are public Graffiti objects with this shape:
   - `channels: ["site:" + siteName]`
-  - `value: { action: "Publish site", "site name": siteName, changes: string, document: mediaUrl, time: number, "previous versions"?: string[], "confirm with guard": true }`
+  - `value: { action: "Publish site", "site name": siteName, changes: string, document: string, time: number, "previous versions"?: string[], "confirm with guard": true }`
   - `allowed` is omitted (public).
 - A custom View lens selects which versions and publishers to trust. It transcludes the selected HTML with the site's query, `route=""`, and `autosize="inherit"`.
 - Every lens reports `window.emit("sw-lens-output", { status, srcdoc })`, where `status` is `"loading"`, `"ok"`, `"not-found"`, or `"error"`. On `"ok"`, `srcdoc` is the source HTML displayed or edited. For asynchronous resolution, emit `"loading"` first and ignore stale results. If forwarding child events, consume their `sw-lens-output` rather than reporting it as the lens's own.
@@ -492,7 +510,7 @@ Transclusion is including one Social.Wiki document within another.
     - `channels` used (and why)
     - Whether another document may treat this record as a consequential decision. If so, include `"confirm with guard": true` when posting and require `object.value["confirm with guard"] === true` when consuming it.
 5. Identify which Graffiti methods, composables, and components you will use.
-    - For methods with an optional session, decide if you need it for private objects or media.
+    - For methods with an optional session, decide if you need it for private objects.
 6. Optional: identify state to store in route with `window.address`/`params`.
 7. Implement UI that supports:
     - public use before login, with in situ "Log in" buttons where identity, posting, or private data are needed
@@ -511,7 +529,7 @@ Transclusion is including one Social.Wiki document within another.
   - Use `actorToHandle` / `handleToActor` (or their Vue wrappers) for translation.
 - Use friendly UI labels: "user/account" instead of actor; "page/topic/space" instead of channel.
 - In people-based apps, make first contacts discoverable (e.g., a directory, shared-space participants, or invite link). In cases where a handle must be entered, show the user their own handle as an example.
-- Images, video, and other media cannot be embedded within the HTML unless very small. Often it makes sense for assets to be editable within the app (e.g. a profile has a profile picture editor). Otherwise, assets can be uploaded via <https://social.wiki/#/v?/imager>.
+- Keep large files out of the HTML. Often it makes sense for assets to be editable within the app (e.g. a profile has a profile picture editor). Otherwise, assets can be uploaded via <https://social.wiki/#/v?/imager>.
 - Linkify user-generated text (posts, messages): recognize HTTP(S) URLs and site links beginning `#/`. Show the site name for links such as `#/v?/mysite` -> `<a href="#/v?/mysite">mysite</a>`:
 
   ```js
@@ -527,9 +545,8 @@ Transclusion is including one Social.Wiki document within another.
 
 - Do not add filler text, design explanations, or excessive instructions into the UI. An app built with good usability principles should not need an instruction manual.
 - Use loading states while awaiting async calls.
-- Use optimistic rendering for interactions users may repeat while `graffiti.post` is in progress, such as sending messages or painting on a canvas. Show each new item immediately as pending, then remove that copy when `graffiti.post` finishes. For non-optimistic interactions, disable the button while posting to prevent duplicates.
-- Handle failed posts, deletes, and media uploads visibly; remove or mark failed optimistic items. Report success only after required operations succeed.
 - Ensure the app is responsive and renders well on mobile and desktop.
+- When flushing, give users option to retry (flush again) or cancel (delete)
 
 ### Implementation
 
@@ -540,6 +557,7 @@ Transclusion is including one Social.Wiki document within another.
 - Build shared views from discovered objects; in-memory component state will not survive reload or show others' updates.
 - Test the HTML over HTTP(S), not `file://`, with `https://social.wiki/init-test.js`. Its accounts and data stay in your browser, so create as many test users and objects as needed. Check that the document mounts, external content loads, and its main interactions work, then restore `init.js` before publishing.
 - Objects are not free, don't create more than you need. For ephemeral data like position in a game or read receipts in a chat, delete old ones when creating new ones.
+- For something large like a photo, include its URL in the post. That way people can discover the post without downloading the photo.
 
 ## Examples
 
