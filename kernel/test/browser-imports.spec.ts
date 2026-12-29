@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { browserImports } from "../../browser-imports.mts";
 import { installBrowserImports } from "../src/browser-imports";
 
 afterEach(() => {
@@ -10,8 +11,7 @@ it("maps bare imports to one document-local module", () => {
   const createObjectURL = vi.fn((_blob: Blob) => "blob:https://example.test/libraries");
   vi.stubGlobal("URL", { createObjectURL });
   vi.stubGlobal("BROWSER_MODULES_SOURCE", "export const marker = true;");
-  const imports = ["vue", "@graffiti-garden/wrapper-vue", "@graffiti-garden/api", "@graffiti-garden/api/utilities"];
-  vi.stubGlobal("BROWSER_IMPORTS", imports);
+  vi.stubGlobal("BROWSER_IMPORTS", browserImports);
 
   installBrowserImports();
   const script = document.head.querySelector<HTMLScriptElement>('script[type="importmap"]')!;
@@ -22,7 +22,14 @@ it("maps bare imports to one document-local module", () => {
   expect(blob.type).toBe("text/javascript");
   expect(blob.size).toBe("export const marker = true;".length);
   expect(JSON.parse(script.textContent!).imports).toEqual(
-    Object.fromEntries(imports.map(name => [name, "blob:https://example.test/libraries"])),
+    Object.fromEntries([
+      "vue",
+      "@graffiti-garden/wrapper-vue",
+      "@graffiti-garden/wrapper-synchronize",
+      "@graffiti-garden/helper-files",
+      "@graffiti-garden/api",
+      "@graffiti-garden/api/utilities",
+    ].map(name => [name, "blob:https://example.test/libraries"])),
   );
 
   // Each new document creates its own module URL.
