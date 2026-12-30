@@ -5,6 +5,7 @@ import { effectScope, nextTick, ref } from 'vue';
 import { browserHistorySettingSchema, useBrowserHistory } from '../src/browser/browser-history.ts';
 
 // tsx loads these .ts sources as CommonJS; use the same plugin instance.
+const { GraffitiLocal } = createRequire(import.meta.url)('@graffiti-garden/implementation-local');
 const { GraffitiPlugin } = createRequire(import.meta.url)('@graffiti-garden/wrapper-vue');
 const { compileGraffitiObjectSchema } = createRequire(import.meta.url)('@graffiti-garden/api/utilities');
 
@@ -46,11 +47,7 @@ test('history has explicit account-specific consent, respects cancellation, and 
   let denySetting = false;
   let delaySetting;
   let queries = 0;
-  const base = {
-    sessionEvents: new EventTarget(),
-    login() {}, logout() {}, actorToHandle() {}, handleToActor() {},
-    getMedia() {}, postMedia() {}, deleteMedia() {},
-    async flush() {},
+  const base = Object.assign(new GraffitiLocal(), {
     async post(object, session) {
       if (object.value.action === 'Set browser history') {
         if (delaySetting) await delaySetting;
@@ -77,7 +74,7 @@ test('history has explicit account-specific consent, respects cancellation, and 
       }
       return { cursor: 'done' };
     },
-  };
+  });
   GraffitiPlugin.install({ component() {}, config: { globalProperties: {} } }, { graffiti: base });
   base.sessionEvents.dispatchEvent(new CustomEvent('login', { detail: { session: alice } }));
   base.sessionEvents.dispatchEvent(new CustomEvent('initialized'));

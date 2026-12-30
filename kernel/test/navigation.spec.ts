@@ -496,14 +496,14 @@ it("recomputes a child document route when its route changes", async () => {
     },
   });
 
-  parent.setRoute("?version=media-id/bob");
+  parent.setRoute("?version=document-url/bob");
   expect(received.at(-1)).toEqual({
     type: QUERY_EVENT,
     detail: {
       query: "?/alice",
       documentRoute: {
         rootUrl: "https://social.wiki/",
-        queryPrefix: "?/v?version=media-id/bob",
+        queryPrefix: "?/v?version=document-url/bob",
       },
     },
   });

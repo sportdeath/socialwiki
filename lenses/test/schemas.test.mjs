@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  GraffitiErrorForbidden, GraffitiErrorNotFound, GraffitiErrorSchemaMismatch,
-} from "@graffiti-garden/api";
+import { GraffitiErrorForbidden } from "@graffiti-garden/api";
 import { compileGraffitiObjectSchema } from "@graffiti-garden/api/utilities";
 import { readSiteDocument } from "../src/utils/site-document.ts";
 import {
@@ -120,39 +118,24 @@ test("publishing uses only readable fields and can reference legacy revisions", 
   assert.equal(typeof posts[0].value.time, "number");
 });
 
-test("a legacy revision can point to a migrated file", async () => {
-  const calls = [];
-  await deleteSiteVersion({
-    async get() { return { value: { file: new Blob(["HTML"]), type: "text/html" } }; },
-    async delete(url) { calls.push(url); },
-  }, normalizeSiteVersions([legacy])[0], session);
-  assert.deepEqual(calls, ["legacy-html", "legacy"]);
-});
-
-test("reads and deletes both kinds of old media until the migration", async () => {
-  for (const ErrorType of [GraffitiErrorNotFound, GraffitiErrorSchemaMismatch]) {
-    const deleted = [];
-    const graffiti = {
-      async get() { throw new ErrorType("Not an HTML file object"); },
-      async getMedia(url, accept, options) {
-        assert.equal(url, current.value.document);
-        assert.deepEqual(accept.types, ["text/html"]);
-        assert.equal(options.session, session);
-        return { data: new Blob(["old HTML"]) };
-      },
-      async deleteMedia(url) { deleted.push(["media", url]); },
-      async delete(url) { deleted.push(["record", url]); },
-    };
-    assert.equal(await readSiteDocument(graffiti, current.value.document, session), "old HTML");
-    await deleteSiteVersion(graffiti, current, session);
-    assert.deepEqual(deleted, [["media", current.value.document], ["record", current.url]]);
-  }
-});
-
-test("a denied read does not fall back to media", async () => {
-  const error = new GraffitiErrorForbidden("Denied");
-  const graffiti = { async get() { throw error; } };
-  await assert.rejects(readSiteDocument(graffiti, "private", session), error);
+test("reads and deletes the file referenced by a legacy revision", async () => {
+  const deleted = [];
+  const graffiti = {
+    async get(url, schema, options) {
+      assert.equal(url, "legacy-html");
+      assert.equal(options.session, session);
+      const matches = await compileGraffitiObjectSchema(schema);
+      const value = { file: new Blob(["HTML"]), type: "text/html" };
+      assert(matches({ value }));
+      assert(!matches({ value: { ...value, type: "image/png" } }));
+      return { value };
+    },
+    async delete(url) { deleted.push(url); },
+  };
+  const [revision] = normalizeSiteVersions([legacy]);
+  assert.equal(await readSiteDocument(graffiti, revision.value.document, session), "HTML");
+  await deleteSiteVersion(graffiti, revision, session);
+  assert.deepEqual(deleted, ["legacy-html", "legacy"]);
 });
 
 test("site state includes new protection alongside either publication format", async () => {

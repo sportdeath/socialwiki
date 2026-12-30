@@ -9,7 +9,7 @@ describe("default document resolution", () => {
     ["mypage?/myquery", "?/mypage?/myquery"],
     ["😄", "?/😄"],
     ["100%20real", "?/100%20real"],
-    ["?version=media-id/alice", "?version=media-id/alice"],
+    ["?version=document-url/alice", "?version=document-url/alice"],
   ])("delegates %s to the packaged View lens", async (src, query) => {
     const kernelUrl = "https://social.wiki/init.js";
     const fetch = vi.fn(async () => new Response(

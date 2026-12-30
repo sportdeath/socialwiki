@@ -209,12 +209,12 @@ it("applies only unhandled relative navigation within the transclusion", async (
   });
 
   const versioned = document.createElement("sw-transclude");
-  versioned.setAttribute("src", "?version=media-id/internal-name?/old");
+  versioned.setAttribute("src", "?version=document-url/internal-name?/old");
   document.body.append(versioned);
   await vi.waitFor(() => expect(receivers.has(versioned)).toBe(true));
   receive(versioned, "sw-navigate", { to: "?/new" });
   expect(versioned.getAttribute("src")).toBe(
-    "?version=media-id/internal-name?/new",
+    "?version=document-url/internal-name?/new",
   );
 });
 
