@@ -6,6 +6,7 @@ import {
 } from "@graffiti-garden/wrapper-vue";
 import type { TranscludeElement } from "../../../kernel/src/transclude/element";
 import { lensesUrl } from "../utils/locator";
+import { readSiteDocument } from "../utils/site-document";
 import {
   siteStateSchema,
   normalizeSiteVersions,
@@ -164,8 +165,8 @@ function setup() {
     }
 
     try {
-      let mediaAddress = requestedVersion;
-      if (!mediaAddress) {
+      let documentUrl = requestedVersion;
+      if (!documentUrl) {
         if (!editors) return;
         const values = objects.value;
         const siteVersions = sortSiteVersions(
@@ -190,14 +191,10 @@ function setup() {
           showDocument(SiteNotFound(address, initUrl), "not-found");
           return;
         }
-        mediaAddress = selectedVersion.value.document;
+        documentUrl = selectedVersion.value.document;
       }
 
-      const media = await graffiti.getMedia(mediaAddress, {
-        types: ["text/html"],
-      });
-      if (renderVersion !== activeRenderVersion) return;
-      const html = await media.data.text();
+      const html = await readSiteDocument(graffiti, documentUrl);
       if (renderVersion !== activeRenderVersion) return;
       // The child's ID is a hash of its HTML. Changing the content resets
       // its Graffiti permission scope; changing only the query does not.

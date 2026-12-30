@@ -6,6 +6,7 @@ import {
   useGraffitiSession,
 } from "@graffiti-garden/wrapper-vue";
 import type { Graffiti } from "@graffiti-garden/api";
+import { readSiteDocument } from "../../lenses/src/utils/site-document";
 import template from "./template.html";
 import css from "./style.css";
 import {
@@ -164,24 +165,21 @@ export function wikify(options: WikifyOptions): void {
     // Clear the old page while fetching a selection; the counter keeps a slow
     // fetch from replacing a newer selection or reporting its stale error.
     const displayed = ref<{ html: string; versionUrl: string } | null>(null);
-    const mediaError = ref("");
+    const documentError = ref("");
     let load = 0;
     watch(() => selectedVersion.value?.url, async () => {
       const currentLoad = ++load;
       displayed.value = null;
-      mediaError.value = "";
+      documentError.value = "";
       applyDocumentMetadata({ title, icon: null }, title);
       const version = selectedVersion.value;
       if (!version) return;
       try {
-        const media = await graffiti.getMedia(version.value.document, {
-          types: ["text/html"],
-        });
-        const html = await media.data.text();
+        const html = await readSiteDocument(graffiti, version.value.document);
         if (currentLoad !== load) return;
         displayed.value = { html, versionUrl: version.url };
       } catch (error) {
-        if (currentLoad === load) mediaError.value = errorText(error);
+        if (currentLoad === load) documentError.value = errorText(error);
       }
     }, { immediate: true });
 
@@ -270,7 +268,7 @@ export function wikify(options: WikifyOptions): void {
 
     return {
       title, siteName, editingGuidelines, session, isAdmin, isFirstPoll, discoveryError,
-      selectedVersion, displayed, mediaError, showVersionNotice, adminVersion,
+      selectedVersion, displayed, documentError, showVersionNotice, adminVersion,
       isPreviewingAdmin, isFollowingAdminVersions,
       versionBusy, versionError, previewAdminVersion, stopPreview, upgradeToAdminVersions,
       siteQuery, headerVisible,

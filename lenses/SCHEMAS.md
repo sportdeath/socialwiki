@@ -14,14 +14,15 @@ milliseconds. Data Guard displays these property names directly.
   "action": "Publish site",
   "site name": "mypage",
   "changes": "Added feature",
-  "document": "<HTML media URL>",
+  "document": "<HTML file URL>",
   "previous versions": ["<version-record URL>"],
   "time": 1790000000000
 }
 ```
 
-Public, in the site-name channel. The HTML is uploaded separately with
-`postMedia`. Previous versions refer to metadata records, not HTML media.
+Public, in the site-name channel. The HTML is posted separately as a Graffiti
+object with `value: { file, type: "text/html" }` and no channels. Flush the file
+before publishing its URL. Previous versions refer to metadata records.
 A new site omits `previous versions`; readers treat an omitted field as an empty
 list. Later publications include it when they reference earlier versions.
 Restore and Endorse publish this same format with an explanation in `changes`.
