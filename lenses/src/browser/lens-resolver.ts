@@ -6,6 +6,7 @@ import type {
 } from "@graffiti-garden/api";
 import { loadDocument } from "../../../kernel/src/bridges/resolution/document";
 import { lensesUrl } from "../utils/locator";
+import { readSiteDocument } from "../utils/site-document";
 import { useGraffitiDiscover } from "@graffiti-garden/wrapper-vue";
 import { nextTick, ref, watch } from "vue";
 import {
@@ -61,7 +62,7 @@ export function useLensSources(
     session,
   );
   const revision = ref(0);
-  const mediaCache = new Map<string, Promise<string>>();
+  const documentCache = new Map<string, Promise<string>>();
   let refreshing: Promise<void> | undefined;
 
   async function waitUntilLoaded(signal?: AbortSignal) {
@@ -102,14 +103,12 @@ export function useLensSources(
       : undefined;
     if (!version) return loadDefaultLens(lens, signal);
 
-    const mediaAddress = version.value.document;
-    let source = mediaCache.get(mediaAddress);
+    const documentUrl = version.value.document;
+    let source = documentCache.get(documentUrl);
     if (!source) {
-      source = graffiti
-        .getMedia(mediaAddress, { types: ["text/html"] }, session())
-        .then((media) => media.data.text());
-      mediaCache.set(mediaAddress, source);
-      void source.catch(() => mediaCache.delete(mediaAddress));
+      source = readSiteDocument(graffiti, documentUrl, session());
+      documentCache.set(documentUrl, source);
+      void source.catch(() => documentCache.delete(documentUrl));
     }
     const html = await source;
     signal?.throwIfAborted();
@@ -161,7 +160,7 @@ export function useLensSources(
       await Promise.all(
         versions.map(async (version) => {
           await deleteSiteVersion(graffiti, version, currentSession);
-          mediaCache.delete(version.value.document);
+          documentCache.delete(version.value.document);
         }),
       );
       await refresh();

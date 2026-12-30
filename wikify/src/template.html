@@ -85,7 +85,7 @@
     <template v-else>Loading<span aria-hidden="true"></span></template>
   </p>
   <p v-else-if="!selectedVersion">No version from an admin is available yet.</p>
-  <p v-else-if="mediaError" role="alert">Could not load this version: {{ mediaError }}</p>
+  <p v-else-if="documentError" role="alert">Could not load this version: {{ documentError }}</p>
   <p v-else-if="!displayed || displayed.versionUrl !== selectedVersion.url" role="status">
     Loading<span aria-hidden="true"></span>
   </p>

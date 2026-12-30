@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  GraffitiErrorForbidden, GraffitiErrorNotFound, GraffitiErrorSchemaMismatch,
+} from "@graffiti-garden/api";
 import { compileGraffitiObjectSchema } from "@graffiti-garden/api/utilities";
+import { readSiteDocument } from "../src/utils/site-document.ts";
 import {
   createSiteVersion, deleteSiteVersion, getSiteVersions,
   normalizeSiteVersions, pickVersion, siteStateSchema,
@@ -36,13 +40,18 @@ const removal = record("removal", {
 function publisher() {
   const posts = [];
   const graffiti = {
-    async postMedia({ data }) {
-      assert.equal(data.type, "text/html");
-      assert.equal(await data.text(), "<h1>Hello</h1>");
-      return "uploaded-html";
+    async flush(url, author) {
+      assert.equal(author, session);
+      assert.equal(url, "uploaded-html");
     },
     async post(object, author) {
       assert.equal(author, session);
+      if (object.value.file) {
+        assert.deepEqual(object.channels, []);
+        assert.equal(object.value.type, "text/html");
+        assert.equal(await object.value.file.text(), "<h1>Hello</h1>");
+        return { ...object, actor: author.actor, url: "uploaded-html" };
+      }
       posts.push(object);
       return { ...object, actor: author.actor, url: "new-record" };
     },
@@ -111,13 +120,39 @@ test("publishing uses only readable fields and can reference legacy revisions", 
   assert.equal(typeof posts[0].value.time, "number");
 });
 
-test("deleting a normalized legacy revision uses its original media and record URLs", async () => {
+test("a legacy revision can point to a migrated file", async () => {
   const calls = [];
   await deleteSiteVersion({
-    async deleteMedia(url) { calls.push(["media", url]); },
-    async delete(url) { calls.push(["record", url]); },
+    async get() { return { value: { file: new Blob(["HTML"]), type: "text/html" } }; },
+    async delete(url) { calls.push(url); },
   }, normalizeSiteVersions([legacy])[0], session);
-  assert.deepEqual(calls, [["media", "legacy-html"], ["record", "legacy"]]);
+  assert.deepEqual(calls, ["legacy-html", "legacy"]);
+});
+
+test("reads and deletes both kinds of old media until the migration", async () => {
+  for (const ErrorType of [GraffitiErrorNotFound, GraffitiErrorSchemaMismatch]) {
+    const deleted = [];
+    const graffiti = {
+      async get() { throw new ErrorType("Not an HTML file object"); },
+      async getMedia(url, accept, options) {
+        assert.equal(url, current.value.document);
+        assert.deepEqual(accept.types, ["text/html"]);
+        assert.equal(options.session, session);
+        return { data: new Blob(["old HTML"]) };
+      },
+      async deleteMedia(url) { deleted.push(["media", url]); },
+      async delete(url) { deleted.push(["record", url]); },
+    };
+    assert.equal(await readSiteDocument(graffiti, current.value.document, session), "old HTML");
+    await deleteSiteVersion(graffiti, current, session);
+    assert.deepEqual(deleted, [["media", current.value.document], ["record", current.url]]);
+  }
+});
+
+test("a denied read does not fall back to media", async () => {
+  const error = new GraffitiErrorForbidden("Denied");
+  const graffiti = { async get() { throw error; } };
+  await assert.rejects(readSiteDocument(graffiti, "private", session), error);
 });
 
 test("site state includes new protection alongside either publication format", async () => {
@@ -258,17 +293,27 @@ test('mixed results cannot bypass confirmation while narrowing decisions', () =>
   assert.equal(normalized.value['confirm with guard'], true);
 });
 
+test("a failed file upload is canceled before posting a version", async () => {
+  const { graffiti, posts } = publisher();
+  const deleted = [];
+  graffiti.flush = async () => { throw new Error("Offline"); };
+  graffiti.delete = async (url) => { deleted.push(url); };
+  await assert.rejects(createSiteVersion(graffiti, "site", "<h1>Hello</h1>", [], "Change", session), /Offline/);
+  assert.deepEqual(posts, []);
+  assert.deepEqual(deleted, ["uploaded-html"]);
+});
+
 test('canceling publication removes its uploaded HTML; uncertain failures keep it', async () => {
-  // Match the API instance used by the TypeScript module under tsx.
-  const { createRequire } = await import('node:module');
-  const { GraffitiErrorForbidden: Forbidden } = createRequire(import.meta.url)('@graffiti-garden/api');
-  for (const error of [new Forbidden('Canceled'), new Error('Network failure')]) {
+  for (const error of [new GraffitiErrorForbidden('Canceled'), new Error('Network failure')]) {
     const deleted = [];
     await assert.rejects(createSiteVersion({
-      async postMedia() { return 'uploaded-html'; },
-      async post() { throw error; },
-      async deleteMedia(url) { deleted.push(url); },
+      async post({ value }) {
+        if (value.file) return { url: 'uploaded-html' };
+        throw error;
+      },
+      async flush() {},
+      async delete(url) { deleted.push(url); },
     }, 'site', 'HTML', [], 'Change', session), error);
-    assert.deepEqual(deleted, error instanceof Forbidden ? ['uploaded-html'] : []);
+    assert.deepEqual(deleted, error instanceof GraffitiErrorForbidden ? ['uploaded-html'] : []);
   }
 });

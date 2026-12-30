@@ -1,6 +1,7 @@
 import ProtectionNotice from "../utils/ProtectionNotice/main";
 import TwoPaneLayout from "../utils/TwoPaneLayout/main";
 import type { GraffitiSession } from "@graffiti-garden/api";
+import { readSiteDocument } from "../utils/site-document";
 import {
   createSiteVersion,
   deleteSiteVersion,
@@ -197,14 +198,12 @@ function setup() {
     const knownVersions = [...siteVersions.value];
     try {
       // The preview may still show the previous selection. Publish the chosen
-      // version's media, never whatever HTML happens to be rendered right now.
-      const media = await graffiti.getMedia(version.value.document, {
-        types: ["text/html"],
-      });
+      // version's file, never whatever HTML happens to be rendered right now.
+      const html = await readSiteDocument(graffiti, version.value.document);
       const created = await createSiteVersion(
         graffiti,
         version.value["site name"],
-        await media.data.text(),
+        html,
         knownVersions,
         `${action}: ${version.value.changes}`,
         session,
@@ -278,7 +277,7 @@ function setup() {
       composeAddress(siteName.value, siteQuery.value),
     );
   });
-  // View resolves the private media ID above, while links expose History's
+  // View resolves the document URL above, while links expose History's
   // public version-object URL. The route lets the navigation default translate
   // between those two representations without a History-specific handler.
   const previewRoute = computed(() =>

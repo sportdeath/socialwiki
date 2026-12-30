@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 
 const mocks = vi.hoisted(() => ({
-  getMedia: vi.fn(),
+  get: vi.fn(),
   loadDocument: vi.fn(async () => "<p>Browser</p>"),
   getSiteVersions: vi.fn(async () => []),
   discovery: undefined as any,
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@graffiti-garden/wrapper-vue", () => ({
   GraffitiPlugin: { install() {} },
-  useGraffiti: () => ({ getMedia: mocks.getMedia }),
+  useGraffiti: () => ({ get: mocks.get }),
   useGraffitiDiscover: () => mocks.discovery,
 }));
 vi.mock("../../lenses/src/utils/use-trust-context", () => ({
@@ -26,7 +26,7 @@ vi.mock("../src/bridges/resolution/document", () => ({ loadDocument: mocks.loadD
 
 beforeEach(() => {
   vi.resetModules();
-  mocks.getMedia.mockReset();
+  mocks.get.mockReset();
   mocks.loadDocument.mockClear();
   mocks.getSiteVersions.mockClear();
   mocks.discovery = {
@@ -70,7 +70,9 @@ afterEach(() => {
 });
 
 it("keeps the document mounted while login updates trust, then replaces it only if the selected version changes", async () => {
-  mocks.getMedia.mockResolvedValue({ data: new Blob(["<p>First version</p>"]) });
+  mocks.get.mockResolvedValue({
+    value: { file: new Blob(["<p>First version</p>"]), type: "text/html" },
+  });
   await import("../../lenses/src/view/main");
   const child = document.querySelector("sw-transclude")!;
   await vi.waitFor(() => expect(child.getAttribute("srcdoc")).toBe("<p>First version</p>"));
@@ -83,12 +85,14 @@ it("keeps the document mounted while login updates trust, then replaces it only 
     await nextTick();
     expect(child.getAttribute("srcdoc")).toBe("<p>First version</p>");
     mocks.trust.trustedEditors.value = new Set(["alice", "bob"]);
-    await vi.waitFor(() => expect(mocks.getMedia).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(child.id).toBe(id);
     expect(changes).toEqual([]);
 
-    mocks.getMedia.mockResolvedValue({ data: new Blob(["<p>New selected version</p>"]) });
+    mocks.get.mockResolvedValue({
+      value: { file: new Blob(["<p>New selected version</p>"]), type: "text/html" },
+    });
     mocks.discovery.objects.value = [{ value: { document: "version-two" } }];
     await vi.waitFor(() => expect(child.getAttribute("srcdoc")).toBe("<p>New selected version</p>"));
     expect(child.id).not.toBe(id);

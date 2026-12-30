@@ -6,6 +6,7 @@ import type {
 } from "@graffiti-garden/api";
 import { loadDocument } from "../../kernel/src/bridges/resolution/document";
 import { lensesUrl } from "./utils/locator";
+import { readSiteDocument } from "./utils/site-document";
 import { getSiteVersions } from "./utils/site-versions";
 import { ErrorPage } from "./utils/status-pages";
 import {
@@ -57,12 +58,7 @@ export function startBrowserLoader() {
     );
     if (!version) return null;
 
-    const media = await graffiti.getMedia(
-      version.value.document,
-      { types: ["text/html"] },
-      currentSession,
-    );
-    return media.data.text();
+    return readSiteDocument(graffiti, version.value.document, currentSession);
   }
 
   async function loadBrowser() {

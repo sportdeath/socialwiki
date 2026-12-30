@@ -1,4 +1,3 @@
-import { GraffitiErrorForbidden } from "@graffiti-garden/api";
 import type {
   Graffiti,
   GraffitiObject,
@@ -8,6 +7,7 @@ import type {
 } from "@graffiti-garden/api";
 import { confirmationSchema, isConfirmedOrLegacy, protectionSchema } from "./schemas";
 import { siteChannel, siteChannels } from "./site-channel";
+import { deleteSiteDocument } from "./site-document";
 
 export function siteVersionSchema(siteName: string) {
   return {
@@ -179,12 +179,20 @@ export async function createSiteVersion(
   changes: string,
   session: GraffitiSession,
 ): Promise<SiteVersionObject> {
-  const data = new Blob([content], { type: "text/html" });
-  const document = await graffiti.postMedia({ data }, session);
-  // Selection and the published record must use exactly the same timestamp.
-  const time = Date.now();
-  const previousVersions = selectPreviousVersions(knownVersions, time);
+  const file = new Blob([content], { type: "text/html" });
+  const { url: document } = await graffiti.post(
+    { value: { file, type: file.type }, channels: [] },
+    session,
+  );
+  let uploaded = false;
   try {
+    // Make sure readers can retrieve the document before publishing a link to it.
+    await graffiti.flush(document, session);
+    uploaded = true;
+
+    // Selection and the published record must use exactly the same timestamp.
+    const time = Date.now();
+    const previousVersions = selectPreviousVersions(knownVersions, time);
     return await graffiti.post<SiteVersionSchema>(
       {
         channels: [siteChannel(siteName)],
@@ -201,11 +209,10 @@ export async function createSiteVersion(
       session,
     );
   } catch (error) {
-    // The file was uploaded before the publication could be confirmed. Clean
-    // it up on an explicit denial, but keep it if a network failure leaves the
-    // outcome of the publication uncertain.
-    if (error instanceof GraffitiErrorForbidden) {
-      await graffiti.deleteMedia(document, session).catch(console.error);
+    // Clean up a failed upload or an explicitly denied publication. Keep the
+    // file if a network failure leaves the outcome of the publication uncertain.
+    if (!uploaded || (error instanceof Error && error.name === "GraffitiErrorForbidden")) {
+      await graffiti.delete(document, session).catch(console.error);
     }
     throw error;
   }
@@ -216,7 +223,7 @@ export async function deleteSiteVersion(
   object: SiteVersionObject,
   session: GraffitiSession,
 ) {
-  await graffiti.deleteMedia(object.value.document, session);
+  await deleteSiteDocument(graffiti, object.value.document, session);
   await graffiti.delete(object.url, session);
 }
 

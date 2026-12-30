@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import * as esbuild from "esbuild";
 
 // init.js supplies these modules through an import map in the Wikify document.
-const external = ["vue", "@graffiti-garden/wrapper-vue"];
+const external = ["vue", "@graffiti-garden/wrapper-vue", "@graffiti-garden/helper-files"];
 
 const options = {
   entryPoints: [resolve(import.meta.dirname, "src/index.ts")],

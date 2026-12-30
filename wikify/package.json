@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@graffiti-garden/api": "^1.9.0",
+    "@graffiti-garden/helper-files": "^0.1.0",
     "@graffiti-garden/wrapper-vue": "^1.6.0",
     "vue": "^3.5.42"
   },

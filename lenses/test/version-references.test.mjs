@@ -72,8 +72,11 @@ test("the writer uses the same clock reading for reference selection and publica
   const history = [older, equal, future, tip];
   const session = { actor: "did:example:alice" };
   const graffiti = {
-    async postMedia() { return "uploaded-html"; },
-    async post(object) { return { ...object, actor: session.actor, url: "latest" }; },
+    async flush() {},
+    async post(object) {
+      const url = object.value.file ? "uploaded-html" : "latest";
+      return { ...object, actor: session.actor, url };
+    },
   };
   const latest = await createSiteVersion(graffiti, "site", "HTML", history, "Update", session);
   assert.equal(readings, 1);
