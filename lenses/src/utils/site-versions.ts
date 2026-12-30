@@ -7,7 +7,6 @@ import type {
 } from "@graffiti-garden/api";
 import { confirmationSchema, isConfirmedOrLegacy, protectionSchema } from "./schemas";
 import { siteChannel, siteChannels } from "./site-channel";
-import { deleteSiteDocument } from "./site-document";
 
 export function siteVersionSchema(siteName: string) {
   return {
@@ -223,7 +222,7 @@ export async function deleteSiteVersion(
   object: SiteVersionObject,
   session: GraffitiSession,
 ) {
-  await deleteSiteDocument(graffiti, object.value.document, session);
+  await graffiti.delete(object.value.document, session);
   await graffiti.delete(object.url, session);
 }
 

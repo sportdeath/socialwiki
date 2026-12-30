@@ -87,14 +87,14 @@ describe("document routes", () => {
     [
       "a versioned page",
       "?/v",
-      "?version=media-id/mypage",
-      "?/v?version=media-id/mypage",
+      "?version=document-url/mypage",
+      "?/v?version=document-url/mypage",
     ],
     [
       "an absolute child route",
       "?/h?/mypage",
-      "#/v?version=media-id/mypage",
-      "?/v?version=media-id/mypage",
+      "#/v?version=document-url/mypage",
+      "?/v?version=document-url/mypage",
     ],
     ["a rooted browser", "?/h?/mypage", "#/", ""],
     ["a rooted browser with parameters", "?/h?/mypage", "#?room=id", ""],

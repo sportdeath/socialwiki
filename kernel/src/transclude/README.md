@@ -22,7 +22,7 @@ The element supports:
   This should be equivalent to the string found in Social.Wiki's browser address bar.
   If the `src` starts with `?`, the parameters preceding the first `/` are passed
   to the resolving lens. For example, the default View lens will interpret
-  `?version=media-id/example` as a specific version of the page named "example".
+  `?version=document-url/example` as a specific version of the page named "example".
 - `srcdoc`: HTML for directly rendering a document by its source code. `srcdoc` is only used when
   `src` is absent.
 - `query`: state passed to a page for a direct `srcdoc`, such as
