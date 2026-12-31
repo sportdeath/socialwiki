@@ -140,15 +140,17 @@ interface GraffitiReadOptions {
 
 #### Object Schemas
 
-- Fetching Graffiti objects requires a JSON Schema that will filter for objects matching a specific shape.
+- Fetching Graffiti objects requires a JSON Schema (Draft-07) that will filter for objects matching a specific shape.
 - Using the schema `{}` will match everything, but DO NOT USE UNLESS NECESSARY.
 - The schema applies to the whole object (`value`, `channels`, `allowed`, `actor`, `url`), not just `object.value`. Generally just filtering for `value` is OK, but filtering `actor` can be useful if you only want objects by a certain set of actors.
 - Leave room for additional properties in `value`, both for interoperability and for fields added by the "data guard" (below). Never use `additionalProperties: false`.
 - Start from this shape:
-
   ```js
   { properties: { value: { /* Your value schema here */ } } }
   ```
+- To match a byte string (`Blob`), use `{ $ref: "graffiti:bytes" }`, e.g. `image: { $ref: "graffiti:bytes" }`.
+- Store timestamps as RFC 3339 strings, e.g. `time: new Date().toISOString()`. In schemas, use `time: { type: "string", format: "date-time" }`.
+- You can make range queries on `date-time` with `formatMinimum` and `formatMaximum` (inclusive) or `formatExclusiveMinimum`, and `formatExclusiveMaximum` (exclusive).
 
 ### Graffiti API
 
@@ -694,7 +696,7 @@ const post = {
   value: {
     title: "My first post",
     content: "Hello, world!",
-    time: Date.now(),
+    time: new Date().toISOString(),
   },
   channels: ["topic:introductions"]
 };
@@ -703,7 +705,7 @@ const reply = {
   value: {
     content: "I agree!",
     "in reply to": postedPost.url,
-    time: Date.now()
+    time: new Date().toISOString()
   },
   channels: [postedPost.url]
 };
