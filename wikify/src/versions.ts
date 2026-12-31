@@ -1,23 +1,13 @@
 import type { GraffitiObject, GraffitiObjectBase, JSONSchema } from "@graffiti-garden/api";
 import { confirmationSchema, isConfirmedOrLegacy } from "../../lenses/src/utils/schemas";
+import { siteVersionSchema } from "../../lenses/src/utils/site-versions";
+import { milliseconds } from "../../lenses/src/utils/timestamps";
 
 export function versionSchema(siteName: string, actors: string[]) {
   return {
     properties: {
+      ...siteVersionSchema(siteName).properties,
       actor: { enum: actors },
-      value: {
-        type: "object",
-        allOf: [confirmationSchema],
-        required: ["action", "site name", "changes", "document", "time"],
-        properties: {
-          action: { const: "Publish site" },
-          "site name": { const: siteName },
-          changes: { type: "string" },
-          document: { type: "string" },
-          time: { type: "number" },
-          "previous versions": { type: "array", items: { type: "string" } },
-        },
-      },
     },
     required: ["actor", "value"],
   } as const satisfies JSONSchema;
@@ -79,7 +69,9 @@ export function newestFirst(versions: SiteVersion[]): SiteVersion[] {
   const ready = versions.filter((version) => parents.get(version.url) === 0);
   const ordered: SiteVersion[] = [];
   while (ready.length) {
-    ready.sort((a, b) => a.value.time - b.value.time || a.url.localeCompare(b.url));
+    ready.sort((a, b) =>
+      milliseconds(a.value.time) - milliseconds(b.value.time) || a.url.localeCompare(b.url),
+    );
     const version = ready.shift()!;
     ordered.push(version);
     for (const childUrl of children.get(version.url)!) {

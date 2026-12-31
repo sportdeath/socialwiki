@@ -19,7 +19,7 @@ function record(url, value, overrides = {}) {
   return { url, actor: session.actor, channels: ["mypage"], value, ...overrides };
 }
 const legacy = record("legacy", {
-  activity: "Update", object: "mypage", published: 200,
+  activity: "Update", object: "mypage", published: new Date(200).toISOString(),
   summary: "Original", result: { media: "legacy-html" }, precededBy: [],
 });
 // Causality must win even when the newer writer's clock is behind.
@@ -30,9 +30,9 @@ const current = record("current", {
 const protection = record("protection", {
   action: "Protect site", "site name": "mypage", time: 100,
 }, { channels: [siteChannel("mypage")] });
-const removal = record("removal", {
+const removal = record("a-removal", {
   action: "Remove site protection", "site name": "mypage",
-  "protection removed": "protection", time: 100,
+  "protection removed": "protection", time: "1970-01-01T01:00:00.100+01:00",
 });
 
 function publisher() {
@@ -65,6 +65,15 @@ test("site discovery accepts old and new publications but scopes both by name", 
   assert(!matches({ ...current, value: { ...current.value, "site name": "other" } }));
   assert(!matches(protection));
   assert(!matches(record("incomplete", { action: "Publish site", "site name": "mypage" })));
+});
+
+test("independent publications sort by time across both timestamp formats", async () => {
+  const matches = await compileGraffitiObjectSchema(siteVersionsSchema("mypage"));
+  const later = record("later", { ...current.value, time: new Date(150).toISOString() });
+  assert(matches(later));
+  assert(!matches(record("invalid", { ...current.value, time: "yesterday" })));
+  const versions = normalizeSiteVersions([later, current], "mypage");
+  assert.deepEqual(sortSiteVersions(versions).map(version => version.url), ["later", "current"]);
 });
 
 test("mixed-format versions preserve identity, links and causal order", () => {
@@ -156,11 +165,12 @@ test("protection removal links to the specific protection and wins at equal time
   assert(posts.every((post) => post.channels.length === 1 && post.channels[0] === siteChannel("mypage")));
   assert(posts.every(post => post.value["confirm with guard"] === true));
   assert.equal(posts[1].value["protection removed"], protection.url);
+  assert(isProtectionObject(removal));
   const unrelated = record("unrelated", { ...removal.value, "protection removed": "missing" });
   const untrusted = { ...protection, actor: "did:example:mallory", url: "untrusted" };
   assert.deepEqual(
     sortProtectionHistory([protection, removal, unrelated, untrusted], [session.actor]).map((item) => item.url),
-    ["removal", "protection"],
+    [removal.url, protection.url],
   );
 });
 
@@ -171,7 +181,7 @@ test("trust records match the homepage format and enforce authorship", async () 
     channels: [session.actor],
     value: { "confirm with guard": true, activity: "Trust", account: "did:example:bob", time: posts[0].value.time },
   });
-  const trust = record("trust", { ...posts[0].value, time: 100 }, { channels: [session.actor] });
+  const trust = record("trust", { ...posts[0].value, time: new Date(100).toISOString() }, { channels: [session.actor] });
   const matches = await compileGraffitiObjectSchema(trustSchema(session.actor));
   assert(matches(trust));
   assert(!matches({ ...trust, actor: "did:example:mallory" }));
@@ -218,10 +228,12 @@ test("browser history requires private, recent visits in the new format", async 
   const matches = await compileGraffitiObjectSchema(browserHistorySchema(100));
   const visit = record("visit", { action: "Visit site", "site address": "mypage?section=introduction", time: 100 }, { allowed: [] });
   assert(matches(visit));
+  assert(matches({ ...visit, value: { ...visit.value, time: new Date(100).toISOString() } }));
   const { allowed: _, ...publicVisit } = visit;
   assert(!matches(publicVisit));
   assert(!matches({ ...visit, allowed: ["did:example:bob"] }));
   assert(!matches({ ...visit, value: { ...visit.value, time: 99 } }));
+  assert(!matches({ ...visit, value: { ...visit.value, time: new Date(99).toISOString() } }));
   assert(!matches({ ...visit, value: { activity: "View", site: "mypage", published: 100 } }));
 });
 

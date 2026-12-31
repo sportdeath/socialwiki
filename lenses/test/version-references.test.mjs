@@ -38,7 +38,7 @@ test("references include every concurrent tip, omit missing records, and dedupli
 
 test("equal and future timestamps are direct predecessors even when they are not tips", () => {
   const old = version("old", 99);
-  const equal = version("equal", 100, [old.url]);
+  const equal = version("equal", new Date(100).toISOString(), [old.url]);
   const future = version("future", 1e300, [equal.url]);
   const tip = version("tip", 50, [future.url]);
   const history = [old, equal, future, tip];

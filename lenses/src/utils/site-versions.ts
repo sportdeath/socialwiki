@@ -7,6 +7,7 @@ import type {
 } from "@graffiti-garden/api";
 import { confirmationSchema, isConfirmedOrLegacy, protectionSchema } from "./schemas";
 import { siteChannel, siteChannels } from "./site-channel";
+import { isTimestamp, milliseconds, timestampSchema } from "./timestamps";
 
 export function siteVersionSchema(siteName: string) {
   return {
@@ -20,7 +21,7 @@ export function siteVersionSchema(siteName: string) {
           changes: { type: "string" },
           document: { type: "string" },
           "previous versions": { type: "array", items: { type: "string" } },
-          time: { type: "number" },
+          time: timestampSchema,
         },
         required: ["action", "site name", "changes", "document", "time"],
       },
@@ -44,7 +45,7 @@ function legacySiteVersionSchema(siteName: string) {
             type: "string",
             const: siteName,
           },
-          published: { type: "number" },
+          published: timestampSchema,
           summary: { type: "string" },
           result: {
             type: "object",
@@ -111,7 +112,7 @@ export function normalizeSiteVersions(
       typeof value.changes === "string" &&
       typeof value.document === "string" &&
       (value["previous versions"] === undefined || stringList(value["previous versions"])) &&
-      typeof value.time === "number"
+      isTimestamp(value.time)
     ) {
       versions.push(object as SiteVersionObject);
       continue;
@@ -126,7 +127,7 @@ export function normalizeSiteVersions(
       typeof result === "object" && result !== null &&
       typeof result.media === "string" &&
       stringList(value.precededBy) &&
-      typeof value.published === "number"
+      isTimestamp(value.published)
     ) {
       versions.push({
         ...object,
@@ -163,7 +164,7 @@ export function selectPreviousVersions(
   }
   const selected = new Set<string>();
   for (const version of knownVersions) {
-    if (!referenced.has(version.url) || version.value.time >= time) {
+    if (!referenced.has(version.url) || milliseconds(version.value.time) >= time) {
       selected.add(version.url);
     }
   }
@@ -291,11 +292,10 @@ export function sortSiteVersions(
     // Sort the queue to resolve ambiguity between parallel branches
     queue.sort((a, b) => {
       const timeDifference =
-        a.version.value.time - b.version.value.time;
+        milliseconds(a.version.value.time) - milliseconds(b.version.value.time);
       if (timeDifference !== 0) return timeDifference;
 
-      // If the nodes have the timestamp, fallback to comparing
-      // URLs to have a deterministic tie breaker
+      // If the nodes have the same timestamp, compare URLs to break the tie.
       return a.version.url < b.version.url ? -1 : 1;
     });
 
