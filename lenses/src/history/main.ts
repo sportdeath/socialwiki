@@ -41,6 +41,7 @@ import {
 } from "../utils/protection";
 import { ErrorPage, LoadingPage } from "../utils/status-pages";
 import { siteChannels } from "../utils/site-channel";
+import type { Timestamp } from "../utils/timestamps";
 
 const { composeAddress, composeQuery, parseAddress } = window.route;
 
@@ -343,7 +344,7 @@ function setup() {
     );
   }
 
-  function timestamp(value: number, exact = false) {
+  function timestamp(value: Timestamp, exact = false) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime()))
       return exact ? undefined : "Unknown time";

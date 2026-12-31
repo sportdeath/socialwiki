@@ -2,6 +2,7 @@ import type { Graffiti, GraffitiSession } from "@graffiti-garden/api";
 import type { ProtectionObject, ProtectionSchema } from "./schemas";
 import { isConfirmedOrLegacy } from "./schemas";
 import { siteChannel } from "./site-channel";
+import { milliseconds } from "./timestamps";
 
 export function sortProtectionHistory(
   annotations: ProtectionObject[],
@@ -26,22 +27,21 @@ export function sortProtectionHistory(
         a.value.action === "Protect site" || protectUrls.has(a.value["protection removed"]),
     )
     .sort((a, b) => {
+      const timeDifference = milliseconds(a.value.time) - milliseconds(b.value.time);
+      if (timeDifference !== 0) return timeDifference;
+
+      // At the same instant, a removal comes after the protection it removes.
       const aRemovesBProtection =
         a.value.action === "Remove site protection" &&
         b.value.action === "Protect site" &&
-        a.value["protection removed"] === b.url &&
-        a.value.time >= b.value.time;
+        a.value["protection removed"] === b.url;
       if (aRemovesBProtection) return 1;
 
       const bRemovesAProtection =
         b.value.action === "Remove site protection" &&
         a.value.action === "Protect site" &&
-        b.value["protection removed"] === a.url &&
-        b.value.time >= a.value.time;
+        b.value["protection removed"] === a.url;
       if (bRemovesAProtection) return -1;
-
-      const timeDifference = a.value.time - b.value.time;
-      if (timeDifference !== 0) return timeDifference;
 
       return a.url < b.url ? -1 : 1;
     })

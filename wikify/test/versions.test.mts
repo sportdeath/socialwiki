@@ -5,7 +5,7 @@ import {
   type SiteVersion, type VersionFollow,
 } from "../src/versions.ts";
 
-function version(url: string, time: number, previous: string[] = []): SiteVersion {
+function version(url: string, time: string | number, previous: string[] = []): SiteVersion {
   return { url, actor: "admin", channels: ["site:example"], value: {
     action: "Publish site", "site name": "example", changes: "Test",
     document: `${url}.html`, time, "previous versions": previous,
@@ -19,8 +19,8 @@ test("a later publication beats its ancestor even when its clock runs behind", (
 });
 
 test("independent branches use time and URL for stable order", () => {
-  const versions = [version("b", 100), version("a", 100), version("latest", 200)];
-  assert.deepEqual(newestFirst(versions).map(({ url }) => url), ["latest", "b", "a"]);
+  const versions = [version("b", 100), version("a", 100), version("0", new Date(200).toISOString())];
+  assert.deepEqual(newestFirst(versions).map(({ url }) => url), ["0", "b", "a"]);
 });
 
 function follow(url: string, ownVersionUrl: string): VersionFollow {
@@ -54,7 +54,7 @@ test('guarded publications and follow choices require confirmation; unstamped re
   const { compileGraffitiObjectSchema } = await import('@graffiti-garden/api/utilities');
   const { versionSchema, versionFollowSchema, isSiteVersion } = await import('../src/versions.ts');
   for (const [record, schema] of [
-    [version('old', 100), versionSchema('example', ['admin'])],
+    [version('old', new Date(100).toISOString()), versionSchema('example', ['admin'])],
     [follow('follow', 'mine'), versionFollowSchema('viewer')],
   ] as const) {
     const matches = await compileGraffitiObjectSchema(schema);

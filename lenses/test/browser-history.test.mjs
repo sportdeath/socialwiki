@@ -28,7 +28,7 @@ test('history settings are private and require confirmation when stamped', async
   const matches = await compileGraffitiObjectSchema(browserHistorySettingSchema());
   const legacy = setting(true);
   assert(matches(legacy));
-  const guarded = { ...legacy, value: { ...legacy.value, 'via site': stamp } };
+  const guarded = { ...legacy, value: { ...legacy.value, time: new Date().toISOString(), 'via site': stamp } };
   assert(!matches(guarded));
   const confirmed = { ...guarded, value: { ...guarded.value, 'confirm with guard': true } };
   assert(matches(confirmed));
@@ -40,6 +40,7 @@ test('history settings are private and require confirmation when stamped', async
 test('history has explicit account-specific consent, respects cancellation, and stops recording when disabled', async () => {
   // Exercise the real Vue/synchronization path, including its batched local updates.
   const oldVisit = visit('previously-visited');
+  oldVisit.value.time = new Date().toISOString();
   const unconfirmed = setting(true);
   unconfirmed.value['via site'] = stamp;
   let records = [oldVisit, unconfirmed, { ...setting(true), actor: 'bob', channels: ['bob'] }];
@@ -84,6 +85,7 @@ test('history has explicit account-specific consent, respects cancellation, and 
   try {
     await waitFor(() => history.enabled.value === false);
     assert.equal(history.suggestions()[0].address, 'previously-visited');
+    assert.equal(history.suggestions()[0].lastVisitedAt, Date.parse(oldVisit.value.time));
     assert.equal(posts.length, 0, 'old visits and unconfirmed settings must not enable recording');
     assert.equal(queries, 1, 'visits and preferences share discovery');
 

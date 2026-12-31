@@ -16,6 +16,7 @@ import {
     type MaybeRefOrGetter,
 } from "vue";
 import { confirmationSchema } from "../utils/schemas";
+import { milliseconds, timestampSchema } from "../utils/timestamps";
 
 interface VisitedSite {
     address: string;
@@ -35,8 +36,9 @@ export function browserHistorySchema(visitedAfter: number) {
                     action: { const: "Visit site" },
                     "site address": { type: "string" },
                     time: {
-                        type: "number",
+                        ...timestampSchema,
                         minimum: visitedAfter,
+                        formatMinimum: new Date(visitedAfter).toISOString(),
                     },
                 },
                 required: ["action", "site address", "time"],
@@ -60,7 +62,7 @@ export function browserHistorySettingSchema() {
                 properties: {
                     action: { const: "Set browser history" },
                     enabled: { type: "boolean" },
-                    time: { type: "number" },
+                    time: timestampSchema,
                 },
                 required: ["action", "enabled", "time"],
             },
@@ -87,7 +89,7 @@ function aggregateVisits(entries: BrowserHistoryEntry[]) {
             visits: (existing?.visits ?? 0) + 1,
             lastVisitedAt: Math.max(
                 existing?.lastVisitedAt ?? 0,
-                entry.value.time,
+                milliseconds(entry.value.time),
             ),
         });
     }
@@ -155,7 +157,10 @@ export function useBrowserHistory(
         (object): object is BrowserHistorySetting =>
             (object.value as { action?: unknown }).action === "Set browser history",
     ), ...(pendingSetting.value ? [pendingSetting.value] : [])]
-        .sort((a, b) => b.value.time - a.value.time || Number(a.value.enabled) - Number(b.value.enabled)));
+        .sort((a, b) =>
+            milliseconds(b.value.time) - milliseconds(a.value.time) ||
+            Number(a.value.enabled) - Number(b.value.enabled),
+        ));
     const visits = computed(() => objects.value.filter(
         (object): object is BrowserHistoryEntry =>
             (object.value as { action?: unknown }).action === "Visit site",
@@ -184,7 +189,10 @@ export function useBrowserHistory(
                     action: "Set browser history",
                     "confirm with guard": true,
                     enabled: value,
-                    time: Math.max(Date.now(), ...previous.map(setting => setting.value.time + 1)),
+                    time: Math.max(
+                        Date.now(),
+                        ...previous.map(setting => milliseconds(setting.value.time) + 1),
+                    ),
                 },
             }, currentSession);
             if (session.value?.actor === currentSession.actor) {

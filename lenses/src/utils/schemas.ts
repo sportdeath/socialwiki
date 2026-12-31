@@ -1,4 +1,5 @@
 import type { GraffitiObject, GraffitiObjectBase, JSONSchema } from "@graffiti-garden/api";
+import { isTimestamp, timestampSchema } from "./timestamps";
 
 /** Guarded decisions need confirmation; records predating provenance still work. */
 export const confirmationSchema = {
@@ -21,7 +22,7 @@ export function protectionSchema(siteName: string) {
         allOf: [confirmationSchema],
         properties: {
           "site name": { const: siteName },
-          time: { type: "number" },
+          time: timestampSchema,
         },
         required: ["site name", "time"],
         anyOf: [
@@ -55,7 +56,7 @@ export function trustSchema(actor?: string) {
         properties: {
           activity: { const: "Trust" },
           account: { type: "string" },
-          time: { type: "number" },
+          time: timestampSchema,
         },
         required: ["activity", "account", "time"],
       },
@@ -74,7 +75,7 @@ export function isProtectionObject(object: GraffitiObjectBase): object is Protec
   return (
     isConfirmedOrLegacy(value) &&
     typeof value["site name"] === "string" &&
-    typeof value.time === "number" &&
+    isTimestamp(value.time) &&
     (value.action === "Protect site" ||
       (value.action === "Remove site protection" &&
         typeof value["protection removed"] === "string"))
